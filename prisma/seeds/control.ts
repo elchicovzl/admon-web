@@ -132,6 +132,10 @@ const CATEGORIAS = [
   // VARIOS. Existe para que nadie invente una categoría por un movimiento
   // suelto — pero si se llena, es señal de que falta una categoría real.
   { nombre: 'Varios', grupo: GrupoCategoria.OTRO },
+
+  // Egresos que salen de la caja pero no cuentan como gasto real del mes.
+  // El dashboard de Control los busca por este nombre exacto.
+  { nombre: 'No contabilizar', grupo: GrupoCategoria.OTRO },
 ] as const
 
 // ---------------------------------------------------------------------------

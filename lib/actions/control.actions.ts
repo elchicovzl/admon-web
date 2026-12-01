@@ -92,6 +92,7 @@ import {
   desglosarPeriodo,
   egresoRealDelPeriodo,
   itemsDelCorte,
+  CATEGORIA_NO_CONTABILIZAR,
   resumirNomina,
   ingresoPorServicio,
   ingresosPorNaturaleza,
@@ -2057,13 +2058,32 @@ export async function registrarPataServicio(
  * la invariante que el Excel no validaba y que dejó a ADMON abriendo
  * diciembre-2025 con 1.932.660 menos de lo que había cerrado noviembre.
  */
+/**
+ * La categoría "No contabilizar": egresos que salieron de la caja pero que el
+ * negocio no quiere contar como gasto. Se busca por nombre, igual que la de
+ * "Sin clasificar"; si nadie la creó todavía, no se descuenta nada.
+ */
+function buscarCategoriaNoContabilizar() {
+  return prisma.categoriaMovimiento.findFirst({
+    where: { nombre: CATEGORIA_NO_CONTABILIZAR },
+    select: { id: true },
+  })
+}
+
 export const getResumenPeriodo = cache(
   async (periodo: string): Promise<ActionResponse<ResumenPeriodo>> => {
     const auth = await requireControlAuth()
     if (!auth.authorized) return sinAutorizacion(auth.error)
 
-    const [bolsillos, movimientos, cierres, aperturas, anteriores, enTransito] =
-      await Promise.all([
+    const [
+      bolsillos,
+      movimientos,
+      cierres,
+      aperturas,
+      anteriores,
+      enTransito,
+      noContabilizar,
+    ] = await Promise.all([
       prisma.bolsillo.findMany({
         orderBy: [{ isActive: 'desc' }, { orden: 'asc' }],
         select: { id: true, nombre: true },
@@ -2142,6 +2162,7 @@ export const getResumenPeriodo = cache(
         where: { enTransito: true, categoriaEgresoId: { not: null } },
         select: { categoriaEgresoId: true },
       }),
+      buscarCategoriaNoContabilizar(),
     ])
 
     const movs: MovimientoParaSaldo[] = movimientos.map((m) => ({
@@ -2231,6 +2252,13 @@ export const getResumenPeriodo = cache(
     const categoriasEnTransito = new Set(
       enTransito.map((s) => s.categoriaEgresoId).filter((id): id is string => id !== null)
     )
+    const categoriasNoContabilizar = new Set(noContabilizar ? [noContabilizar.id] : [])
+    // El desglose solo muestra gasto real: se saltea lo que pasó y lo que no
+    // se contabiliza, para que la lista sume lo mismo que la tarjeta.
+    const categoriasFueraDelGasto = new Set([
+      ...categoriasEnTransito,
+      ...categoriasNoContabilizar,
+    ])
 
     const paraDesglose: MovimientoParaDesglose[] = movimientos.map((m) => ({
       tipo: m.tipo,
@@ -2266,8 +2294,12 @@ export const getResumenPeriodo = cache(
           movs.filter((m) => m.tipo === TipoMovimiento.EGRESO).map((m) => m.monto)
         ),
         ingresos: ingresosPorNaturaleza(paraNaturaleza),
-        egresoReal: egresoRealDelPeriodo(paraEgreso, categoriasEnTransito),
-        desglose: desglosarPeriodo(paraDesglose, categoriasEnTransito),
+        egresoReal: egresoRealDelPeriodo(
+          paraEgreso,
+          categoriasEnTransito,
+          categoriasNoContabilizar
+        ),
+        desglose: desglosarPeriodo(paraDesglose, categoriasFueraDelGasto),
         ingresoNeto: ingresoPorServicio(totalIngresos, detallesDelPeriodo),
         saldoConsolidado: sumarMontos(vistas.map((v) => v.saldoFinalCalculado)),
         tieneDescuadres: vistas.some(
@@ -3700,7 +3732,7 @@ export const getDetalleDelCorte = cache(
 
     if (!input.clave) return { success: false, error: 'Falta indicar la fila' }
 
-    const [movimientos, enTransito] = await Promise.all([
+    const [movimientos, enTransito, noContabilizar] = await Promise.all([
       prisma.movimiento.findMany({
         where: { periodo: input.periodo },
         select: {
@@ -3726,6 +3758,7 @@ export const getDetalleDelCorte = cache(
         where: { enTransito: true, categoriaEgresoId: { not: null } },
         select: { categoriaEgresoId: true },
       }),
+      buscarCategoriaNoContabilizar(),
     ])
 
     const paraCorte: MovimientoParaCorte[] = movimientos.map((m) => ({
@@ -3753,9 +3786,12 @@ export const getDetalleDelCorte = cache(
       paraCorte,
       input.corte,
       input.clave,
-      new Set(
-        enTransito.map((s) => s.categoriaEgresoId).filter((id): id is string => id !== null)
-      )
+      new Set([
+        ...enTransito
+          .map((s) => s.categoriaEgresoId)
+          .filter((id): id is string => id !== null),
+        ...(noContabilizar ? [noContabilizar.id] : []),
+      ])
     )
 
     return {

@@ -1042,6 +1042,35 @@ describe('egresoRealDelPeriodo', () => {
     expect(r.bruto).toBe(500_000)
   })
 
+  it('lo marcado "No contabilizar" salió pero no es gasto real ni nómina', () => {
+    const NO_CONTABILIZAR = 'ccatnocont01'
+    const r = egresoRealDelPeriodo(
+      [
+        eg(2_000_000, NO_CONTABILIZAR, 'No contabilizar', true),
+        eg(6_149_600, MENSAJERIA, 'Servicio de mensajería'),
+        eg(500_000, 'ccatgasto001', 'Papelería y oficina'),
+      ],
+      EN_TRANSITO,
+      new Set([NO_CONTABILIZAR])
+    )
+
+    expect(r.bruto).toBe(8_649_600)
+    expect(r.enTransito).toBe(6_149_600)
+    expect(r.noContabilizado).toBe(2_000_000)
+    expect(r.neto).toBe(500_000)
+    expect(r.nomina).toBe(0)
+    expect(r.porCategoriaEnTransito).toEqual([
+      { nombre: 'Servicio de mensajería', monto: 6_149_600 },
+    ])
+  })
+
+  it('sin categorías "No contabilizar" no se descuenta nada extra', () => {
+    const r = egresoRealDelPeriodo([eg(500_000, 'ccatgasto001', 'Papelería y oficina')], EN_TRANSITO)
+
+    expect(r.noContabilizado).toBe(0)
+    expect(r.neto).toBe(500_000)
+  })
+
   it('los INGRESOS tampoco entran', () => {
     const r = egresoRealDelPeriodo(
       [
@@ -1085,7 +1114,7 @@ describe('egresoRealDelPeriodo', () => {
     const r = egresoRealDelPeriodo([], EN_TRANSITO)
 
     expect(r).toEqual({
-      bruto: 0, enTransito: 0, neto: 0, nomina: 0, porCategoriaEnTransito: [],
+      bruto: 0, enTransito: 0, noContabilizado: 0, neto: 0, nomina: 0, porCategoriaEnTransito: [],
     })
   })
 })

@@ -890,6 +890,13 @@ export function resumirNomina(movimientos: MovimientoDeNomina[]): ResumenNomina 
 // "Entra y sale" del reporte. Dos fuentes de verdad para lo mismo se
 // desincronizan, y la primera vez que alguien marque un servicio nuevo se
 // olvidaría de la otra.
+//
+// QUÉ NO SE CONTABILIZA
+//
+// Egresos que salieron de la caja pero que el negocio decide no contar como
+// gasto. Se marcan en Pagos eligiendo esta categoría; el saldo de los
+// bolsillos no cambia, solo el egreso real del mes.
+export const CATEGORIA_NO_CONTABILIZAR = 'No contabilizar'
 
 export interface MovimientoParaEgreso {
   tipo: TipoMovimiento
@@ -904,6 +911,8 @@ export interface EgresoReal {
   bruto: number
   /** La parte que había entrado para volver a salir. */
   enTransito: number
+  /** Lo que salió en categorías marcadas "No contabilizar". */
+  noContabilizado: number
   /** Lo que gastó la empresa de verdad. */
   neto: number
   /** Cuánto del gasto real es el equipo. */
@@ -920,10 +929,12 @@ export interface EgresoReal {
  */
 export function egresoRealDelPeriodo(
   movimientos: MovimientoParaEgreso[],
-  categoriasEnTransito: Set<string>
+  categoriasEnTransito: Set<string>,
+  categoriasNoContabilizar: Set<string> = new Set()
 ): EgresoReal {
   const todos: number[] = []
   const transito: number[] = []
+  const noContabilizado: number[] = []
   const nomina: number[] = []
   const porCategoria = new Map<string, number[]>()
 
@@ -931,6 +942,12 @@ export function egresoRealDelPeriodo(
     if (m.tipo !== TipoMovimiento.EGRESO) continue
 
     todos.push(m.monto)
+
+    // Salió de verdad (cuenta en el bruto), pero no es gasto ni nómina.
+    if (categoriasNoContabilizar.has(m.categoriaId)) {
+      noContabilizado.push(m.monto)
+      continue
+    }
 
     if (categoriasEnTransito.has(m.categoriaId)) {
       transito.push(m.monto)
@@ -945,11 +962,13 @@ export function egresoRealDelPeriodo(
 
   const bruto = sumarMontos(todos)
   const enTransito = sumarMontos(transito)
+  const totalNoContabilizado = sumarMontos(noContabilizado)
 
   return {
     bruto,
     enTransito,
-    neto: redondearMonto(bruto - enTransito),
+    noContabilizado: totalNoContabilizado,
+    neto: redondearMonto(bruto - enTransito - totalNoContabilizado),
     nomina: sumarMontos(nomina),
     porCategoriaEnTransito: [...porCategoria.entries()]
       .map(([nombre, montos]) => ({ nombre, monto: sumarMontos(montos) }))
