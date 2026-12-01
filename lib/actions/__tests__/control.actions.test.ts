@@ -2737,8 +2737,12 @@ describe('getResumenPeriodo — egreso real', () => {
 
   function preparar(
     movimientos: Array<{ monto: number; categoriaId?: string; esNomina?: boolean }>,
-    categoriasEnTransito: string[] = []
+    categoriasEnTransito: string[] = [],
+    categoriaNoContabilizar: string | null = null
   ) {
+    prismaMock.categoriaMovimiento.findFirst.mockResolvedValue(
+      categoriaNoContabilizar ? { id: categoriaNoContabilizar } : null
+    )
     prismaMock.bolsillo.findMany.mockResolvedValue([{ id: IVONE, nombre: 'IVONE' }])
     prismaMock.cierreMensual.findMany.mockResolvedValue([])
     prismaMock.servicioAlegra.findMany.mockResolvedValue(
@@ -2781,6 +2785,31 @@ describe('getResumenPeriodo — egreso real', () => {
     expect(res.data!.egresoReal.bruto).toBe(84_432_347)
     expect(res.data!.egresoReal.enTransito).toBe(63_875_000)
     expect(res.data!.egresoReal.neto).toBe(20_557_347)
+  })
+
+  it('lo categorizado "No contabilizar" no cuenta en el egreso real', async () => {
+    const NO_CONTABILIZAR = 'ccatnocont01'
+    preparar(
+      [
+        { monto: 2_000_000, categoriaId: NO_CONTABILIZAR },
+        { monto: 500_000 },
+      ],
+      [],
+      NO_CONTABILIZAR
+    )
+
+    const res = await getResumenPeriodo('2026-07')
+
+    expect(prismaMock.categoriaMovimiento.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { nombre: 'No contabilizar' } })
+    )
+    expect(res.data!.egresoReal.bruto).toBe(2_500_000)
+    expect(res.data!.egresoReal.noContabilizado).toBe(2_000_000)
+    expect(res.data!.egresoReal.neto).toBe(500_000)
+    // El desglose tiene que sumar lo mismo que la tarjeta.
+    expect(res.data!.desglose.egresos.map((f) => f.monto)).toEqual([500_000])
+    // El saldo del bolsillo sigue viendo toda la plata que salió.
+    expect(res.data!.totalEgresos).toBe(2_500_000)
   })
 
   it('cuenta cuánto del gasto real es nómina', async () => {

@@ -152,14 +152,20 @@ async function Kpis({ periodo }: { periodo: string }) {
     // Lo GASTADO, no lo que salió. De los 84.432.347 que salieron en julio de
     // 2026, 63.875.000 habían entrado para volver a salir; creer que se gastan
     // 84 millones al mes en vez de 20 no es un detalle de presentación.
-    egresoReal.enTransito > 0
+    egresoReal.enTransito > 0 || egresoReal.noContabilizado > 0
       ? {
           titulo: 'Egresos reales del mes',
           valor: formatearMonto(egresoReal.neto),
           icono: TrendingDown,
-          nota: `Salieron ${formatearMonto(egresoReal.bruto)}; ${formatearMonto(
-            egresoReal.enTransito
-          )} entró y volvió a salir`,
+          nota: [
+            `Salieron ${formatearMonto(egresoReal.bruto)}`,
+            ...(egresoReal.enTransito > 0
+              ? [`${formatearMonto(egresoReal.enTransito)} entró y volvió a salir`]
+              : []),
+            ...(egresoReal.noContabilizado > 0
+              ? [`${formatearMonto(egresoReal.noContabilizado)} no se contabiliza`]
+              : []),
+          ].join('; '),
         }
       : {
           titulo: 'Egresos del mes',
