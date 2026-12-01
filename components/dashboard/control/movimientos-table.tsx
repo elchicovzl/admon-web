@@ -191,10 +191,10 @@ export function MovimientosTable({ movimientos, clientes }: Props) {
           <TableHeader>
             <TableRow>
               <TableHead className="w-[110px]">Fecha</TableHead>
+              <TableHead>Contraparte</TableHead>
               <TableHead>Concepto</TableHead>
               <TableHead>Categoría</TableHead>
               <TableHead>Bolsillo</TableHead>
-              <TableHead>Contraparte</TableHead>
               <TableHead className="text-right">Monto</TableHead>
               <TableHead className="w-[50px]" />
             </TableRow>
@@ -216,6 +216,10 @@ export function MovimientosTable({ movimientos, clientes }: Props) {
                 >
                   <TableCell className="whitespace-nowrap text-sm">
                     {formatearFecha(movimiento.fecha)}
+                  </TableCell>
+
+                  <TableCell className="text-sm text-muted-foreground">
+                    {movimiento.contraparte?.nombre ?? '—'}
                   </TableCell>
 
                   <TableCell>
@@ -281,10 +285,6 @@ export function MovimientosTable({ movimientos, clientes }: Props) {
                         {movimiento.bolsilloDestino.nombre}
                       </span>
                     )}
-                  </TableCell>
-
-                  <TableCell className="text-sm text-muted-foreground">
-                    {movimiento.contraparte?.nombre ?? '—'}
                   </TableCell>
 
                   <TableCell className="text-right whitespace-nowrap">
