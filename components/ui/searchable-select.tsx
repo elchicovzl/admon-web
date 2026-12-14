@@ -3,6 +3,7 @@
 import * as React from 'react'
 import { Check, ChevronsUpDown, Search } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { normalizeForSearch } from '@/lib/utils/normalize-for-search'
 import { Button } from '@/components/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 
@@ -36,8 +37,8 @@ export function SearchableSelect({
 
   const filtered = React.useMemo(() => {
     if (!search) return options
-    const lower = search.toLowerCase()
-    return options.filter((opt) => opt.label.toLowerCase().includes(lower))
+    const query = normalizeForSearch(search)
+    return options.filter((opt) => normalizeForSearch(opt.label).includes(query))
   }, [options, search])
 
   const selectedLabel = React.useMemo(() => {
