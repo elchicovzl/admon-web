@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 
 const m = vi.hoisted(() => ({
   messageCreateMany: vi.fn(),
+  messageAggregate: vi.fn(),
+  applyClientMatch: vi.fn(),
   conversationUpdateMany: vi.fn(),
   contactFindUnique: vi.fn(),
   contactUpsert: vi.fn(),
@@ -12,12 +14,12 @@ const m = vi.hoisted(() => ({
 
 vi.mock("@/lib/db/prisma", () => ({
   default: {
-    whatsAppMessage: { createMany: m.messageCreateMany },
+    whatsAppMessage: { createMany: m.messageCreateMany, aggregate: m.messageAggregate },
     conversation: { updateMany: m.conversationUpdateMany },
     whatsAppContact: { findUnique: m.contactFindUnique, upsert: m.contactUpsert, updateMany: m.contactUpdateMany },
   },
 }))
-vi.mock("../contacts", () => ({ upsertAndMatchContact: m.upsertAndMatchContact }))
+vi.mock("../contacts", () => ({ upsertAndMatchContact: m.upsertAndMatchContact, applyClientMatch: m.applyClientMatch }))
 vi.mock("../inbound", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../inbound")>()),
   getOrCreateConversation: m.getOrCreateConversation,
@@ -28,6 +30,8 @@ import { applyContactSync, importHistoryChunk } from "../coexistence-import"
 const BUSINESS = "573001112233"
 const CLIENT = "573104445566"
 const RECEIVED = new Date("2026-12-16T12:00:00Z")
+/** createdAt the database gives the imported rows: after the event was picked up. */
+const INSERTED_AT = new Date("2026-12-16T12:00:03Z")
 const contact = { id: "contact-1", waId: CLIENT }
 const conversation = { id: "conv-1" }
 
@@ -60,6 +64,8 @@ beforeEach(() => {
   m.getOrCreateConversation.mockResolvedValue(conversation)
   m.messageCreateMany.mockResolvedValue({ count: 3 })
   m.conversationUpdateMany.mockResolvedValue({ count: 1 })
+  m.messageAggregate.mockResolvedValue({ _max: { createdAt: INSERTED_AT } })
+  m.contactUpsert.mockResolvedValue({ id: "contact-9", clientId: null, matchLocked: false })
 })
 
 describe("importHistoryChunk (S4)", () => {
@@ -133,7 +139,7 @@ describe("importHistoryChunk (S4)", () => {
     })
   })
 
-  it("only moves lastMessageAt/preview forward and advances the AI cursor, never the window or unread count", async () => {
+  it("only moves lastMessageAt/preview forward and advances the AI cursor past the imported rows, never the window or unread count", async () => {
     await importHistoryChunk(historyPayload([{ threads: [thread] }]), RECEIVED)
 
     const newest = new Date(1760000120 * 1000)
@@ -141,9 +147,15 @@ describe("importHistoryChunk (S4)", () => {
       where: { id: "conv-1", lastMessageAt: { lte: newest } },
       data: { lastMessageAt: newest, lastMessagePreview: "cédula" },
     })
+    // The cursor is the newest createdAt of the thread's rows (set by the database), not the
+    // time the event was picked up: the AI picks IN rows with createdAt > aiCursorAt.
+    expect(m.messageAggregate).toHaveBeenCalledWith({
+      where: { conversationId: "conv-1", wamid: { in: ["wamid.H1", "wamid.H2", "wamid.H3"] } },
+      _max: { createdAt: true },
+    })
     expect(m.conversationUpdateMany).toHaveBeenCalledWith({
-      where: { id: "conv-1", OR: [{ aiCursorAt: null }, { aiCursorAt: { lt: RECEIVED } }] },
-      data: { aiCursorAt: RECEIVED },
+      where: { id: "conv-1", OR: [{ aiCursorAt: null }, { aiCursorAt: { lt: INSERTED_AT } }] },
+      data: { aiCursorAt: INSERTED_AT },
     })
     for (const [call] of m.conversationUpdateMany.mock.calls) {
       expect(call.data).not.toHaveProperty("lastInboundAt")
@@ -152,13 +164,22 @@ describe("importHistoryChunk (S4)", () => {
     }
   })
 
-  it("does not move the AI cursor when every message was already stored", async () => {
+  it("still advances the AI cursor on a redelivery where every message was already stored", async () => {
     m.messageCreateMany.mockResolvedValue({ count: 0 })
 
     await importHistoryChunk(historyPayload([{ threads: [thread] }]), RECEIVED)
 
-    expect(m.conversationUpdateMany).toHaveBeenCalledTimes(1)
-    expect(m.conversationUpdateMany).not.toHaveBeenCalledWith(expect.objectContaining({ data: { aiCursorAt: RECEIVED } }))
+    expect(m.conversationUpdateMany).toHaveBeenCalledWith(expect.objectContaining({ data: { aiCursorAt: INSERTED_AT } }))
+  })
+
+  it("falls back to 'not the client' for direction when the business number is missing", async () => {
+    const payload = historyPayload([{ threads: [thread] }])
+    delete (payload.value as { metadata?: unknown }).metadata
+
+    await importHistoryChunk(payload, RECEIVED)
+
+    const rows = m.messageCreateMany.mock.calls[0][0].data
+    expect(rows.map((r: { direction: string }) => r.direction)).toEqual(["IN", "OUT", "IN"])
   })
 
   it("uses the thread id when context is missing and skips threads without a usable phone", async () => {
@@ -200,6 +221,8 @@ describe("applyContactSync (S5)", () => {
       create: { waId: CLIENT, phoneBookName: "Juan Pérez" },
       update: { phoneBookName: "Juan Pérez" },
     })
+    // Same Client matching as every other contact (S5: "Client match as usual").
+    expect(m.applyClientMatch).toHaveBeenCalledWith({ id: "contact-9", clientId: null, matchLocked: false })
   })
 
   it("falls back to the first name and clears the name on remove", async () => {

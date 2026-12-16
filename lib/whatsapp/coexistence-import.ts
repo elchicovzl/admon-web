@@ -1,7 +1,7 @@
 import type { MessageStatus, WhatsAppContact } from "@prisma/client"
 import prisma from "@/lib/db/prisma"
 import { normalizeWaId } from "@/lib/utils/phone"
-import { upsertAndMatchContact } from "./contacts"
+import { applyClientMatch, upsertAndMatchContact } from "./contacts"
 import { getOrCreateConversation, messagePreview, parseInboundMessage } from "./inbound"
 import { statusRank } from "./statuses"
 import { asRecord } from "./utils"
@@ -85,19 +85,26 @@ async function importThread(thread: Record<string, unknown>, businessWaId: strin
   })
 
   // wamid is unique: a redelivered chunk, or a message that also arrived live, is skipped.
-  const { count } = await prisma.whatsAppMessage.createMany({ data, skipDuplicates: true })
+  await prisma.whatsAppMessage.createMany({ data, skipDuplicates: true })
 
   await prisma.conversation.updateMany({
     where: { id: conversation.id, lastMessageAt: { lte: newest.timestamp } },
     data: { lastMessageAt: newest.timestamp, lastMessagePreview: messagePreview(newest) },
   })
 
-  // The AI turn treats IN rows created after `aiCursorAt` as pending. Imported rows are created
-  // now, so the cursor moves to now: past chats are never answered by the AI.
-  if (count > 0) {
+  // The AI turn treats IN rows created after `aiCursorAt` as pending. The cursor moves to the newest
+  // `createdAt` of this thread's rows (set by the database at insert, so later than the moment the
+  // event was picked up): past chats are never answered by the AI. Read back by wamid, not from
+  // the insert count, so a redelivery after a partial failure still moves it. Only forward.
+  const inserted = await prisma.whatsAppMessage.aggregate({
+    where: { conversationId: conversation.id, wamid: { in: data.map((row) => row.wamid) } },
+    _max: { createdAt: true },
+  })
+  const cursor = inserted._max.createdAt
+  if (cursor) {
     await prisma.conversation.updateMany({
-      where: { id: conversation.id, OR: [{ aiCursorAt: null }, { aiCursorAt: { lt: receivedAt } }] },
-      data: { aiCursorAt: receivedAt },
+      where: { id: conversation.id, OR: [{ aiCursorAt: null }, { aiCursorAt: { lt: cursor } }] },
+      data: { aiCursorAt: cursor },
     })
   }
 }
@@ -145,10 +152,11 @@ export async function applyContactSync(payload: unknown): Promise<void> {
 
     const name = (asString(contact?.full_name) ?? asString(contact?.first_name))?.trim()
     if (!name) continue
-    await prisma.whatsAppContact.upsert({
+    const stored = await prisma.whatsAppContact.upsert({
       where: { waId },
       create: { waId, phoneBookName: name },
       update: { phoneBookName: name },
     })
+    await applyClientMatch(stored)
   }
 }

@@ -73,10 +73,16 @@ async function resolveNumber(
     graphVersion: graphVersion(),
   })
   const numbers = (Array.isArray(body.data) ? body.data : []).map(asRecord).filter((n) => n !== null)
-  const match = numbers.find((n) => n.id === phoneNumberId) ?? (phoneNumberId ? null : numbers[0])
-  const id = phoneNumberId ?? (typeof match?.id === "string" ? match.id : null)
-  if (!id) throw new CoexistenceError("Meta no devolvió ningún número para esta cuenta de WhatsApp.")
-  return { id, display: typeof match?.display_phone_number === "string" ? match.display_phone_number : null }
+  // The id from the browser is only a hint: it must be one of the WABA's numbers.
+  const match = phoneNumberId ? numbers.find((n) => n.id === phoneNumberId) : numbers[0]
+  if (!match || typeof match.id !== "string") {
+    throw new CoexistenceError(
+      phoneNumberId
+        ? "El número devuelto por el registro no pertenece a la cuenta de WhatsApp conectada."
+        : "Meta no devolvió ningún número para esta cuenta de WhatsApp."
+    )
+  }
+  return { id: match.id, display: typeof match.display_phone_number === "string" ? match.display_phone_number : null }
 }
 
 /** Finishes Embedded Signup (S2): exchange, subscribe the app to the WABA, resolve and save the number. */

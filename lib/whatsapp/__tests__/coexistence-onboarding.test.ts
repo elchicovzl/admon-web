@@ -94,6 +94,15 @@ describe("completeCoexistenceSignup (S2)", () => {
     expect(m.upsert).toHaveBeenCalledWith(expect.objectContaining({ update: expect.objectContaining({ coexistencePhoneNumberId: "PN1" }) }))
   })
 
+  it("rejects a phone number id that does not belong to the connected WABA, saving nothing", async () => {
+    graphHappyPath()
+
+    await expect(
+      completeCoexistenceSignup({ code: "CODE1", wabaId: "WABA1", phoneNumberId: "FOREIGN", userId: "admin-1" }, NOW)
+    ).rejects.toThrow(CoexistenceError)
+    expect(m.upsert).not.toHaveBeenCalled()
+  })
+
   it("refuses when META_APP_ID or the app secret is missing, without calling Meta", async () => {
     m.config.mockReturnValue({ ...baseConfig, embeddedSignup: { appId: undefined, configId: "CFG1" } })
 

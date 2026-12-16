@@ -57,9 +57,18 @@ export async function upsertAndMatchContact(input: {
     update: { ...(profileName ? { profileName } : {}), lastSeenAt: input.seenAt },
   })
 
+  return applyClientMatch(contact)
+}
+
+/**
+ * Resolves the Client link of a stored contact (shared by every path that creates contacts):
+ * a manual link/unlink (`matchLocked`) or an existing link is never touched; exactly one Client
+ * links it (MATCHED); several flag it AMBIGUOUS; none leave it UNMATCHED.
+ */
+export async function applyClientMatch(contact: WhatsAppContact): Promise<WhatsAppContact> {
   if (contact.matchLocked || contact.clientId) return contact
 
-  const match = await matchClient(waId)
+  const match = await matchClient(contact.waId)
   if (match.status === "MATCHED") {
     return prisma.whatsAppContact.update({
       where: { id: contact.id },
