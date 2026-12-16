@@ -168,6 +168,7 @@ const conversationSelect = {
     select: {
       waId: true,
       profileName: true,
+      phoneBookName: true,
       matchStatus: true,
       client: { select: { id: true, fullName: true } },
       lead: { select: { status: true } },
@@ -183,6 +184,7 @@ function toSummary(row: ConversationRow): ConversationSummary {
     id: row.id,
     displayName: resolveDisplayName({
       clientName: contact.client?.fullName ?? null,
+      phoneBookName: contact.phoneBookName,
       profileName: contact.profileName,
       waId: contact.waId,
     }),

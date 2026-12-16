@@ -2,7 +2,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import { fixtures } from "./fixtures"
 import { splitWebhookPayload } from "../split-payload"
 
-const m = vi.hoisted(() => ({ processInboundMessage: vi.fn(), recordAndApplyStatus: vi.fn(), processEcho: vi.fn() }))
+const m = vi.hoisted(() => ({
+  processInboundMessage: vi.fn(),
+  recordAndApplyStatus: vi.fn(),
+  processEcho: vi.fn(),
+  importHistoryChunk: vi.fn(),
+  applyContactSync: vi.fn(),
+}))
+vi.mock("../coexistence-import", () => ({ importHistoryChunk: m.importHistoryChunk, applyContactSync: m.applyContactSync }))
 vi.mock("../echoes", () => ({ processEcho: m.processEcho }))
 vi.mock("../inbound", () => ({ processInboundMessage: m.processInboundMessage }))
 vi.mock("../statuses", async (importOriginal) => ({
@@ -77,6 +84,31 @@ describe("processWebhookEvent", () => {
 
     expect(m.processInboundMessage).not.toHaveBeenCalled()
     expect(m.recordAndApplyStatus).not.toHaveBeenCalled()
+    expect(m.importHistoryChunk).not.toHaveBeenCalled()
+    expect(m.applyContactSync).not.toHaveBeenCalled()
+  })
+
+  function coexistenceDelivery(field: string, value: Record<string, unknown>) {
+    return { object: "whatsapp_business_account", entry: [{ id: "WABA1", changes: [{ field, value: { messaging_product: "whatsapp", ...value } }] }] }
+  }
+
+  it("imports a Coexistence history chunk (S4)", async () => {
+    const event = eventOf(coexistenceDelivery("history", { history: [{ threads: [] }] }))
+    expect(event.kind).toBe("OTHER")
+
+    await processWebhookEvent(event, RECEIVED)
+
+    expect(m.importHistoryChunk).toHaveBeenCalledWith(event.payload, RECEIVED)
+    expect(m.applyContactSync).not.toHaveBeenCalled()
+  })
+
+  it("applies a Coexistence contact sync (S5)", async () => {
+    const event = eventOf(coexistenceDelivery("smb_app_state_sync", { state_sync: [] }))
+
+    await processWebhookEvent(event, RECEIVED)
+
+    expect(m.applyContactSync).toHaveBeenCalledWith(event.payload)
+    expect(m.importHistoryChunk).not.toHaveBeenCalled()
   })
 
   it("propagates processor errors so the raw event is retried (S-WC-9)", async () => {
