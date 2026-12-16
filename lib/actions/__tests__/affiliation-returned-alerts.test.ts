@@ -63,6 +63,19 @@ describe('updateSubProcessStatus returned alerts', () => {
     expect(notifyMock).toHaveBeenCalledWith({ subProcessId: SUB, actorId: USER_ID, reason: 'Falta la cédula' })
   })
 
+  it('still reports success when the alerts fail after the status was saved (S4)', async () => {
+    notifyMock.mockRejectedValue(new Error('boom'))
+
+    const result = await updateSubProcessStatus({
+      subProcessId: SUB,
+      status: AffiliationSubProcessStatus.RETURNED,
+      reason: 'Falta la cédula',
+    })
+
+    expect(result.success).toBe(true)
+    expect(prismaMock.$transaction).toHaveBeenCalledTimes(1)
+  })
+
   it('does not notify for any other status (previous behavior kept)', async () => {
     const result = await updateSubProcessStatus({
       subProcessId: SUB,

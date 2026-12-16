@@ -994,7 +994,7 @@ export async function updateSubProcessStatus(
         subProcessId: data.subProcessId,
         actorId: authCheck.userId!,
         reason: data.reason,
-      })
+      }).catch((error) => console.error('Returned alerts failed after status change:', error))
     }
 
     revalidatePath('/dashboard/affiliations')
