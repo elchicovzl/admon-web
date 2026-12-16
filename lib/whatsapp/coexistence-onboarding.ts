@@ -1,6 +1,7 @@
 import prisma from "@/lib/db/prisma"
 import { getWhatsAppConfig } from "@/lib/config/runtime-config"
 import { CloudApiError, DEFAULT_GRAPH_VERSION, callGraph } from "./cloud-api"
+import { isAiGloballyEnabled } from "./transitions"
 import { asRecord } from "./utils"
 
 /**
@@ -154,9 +155,20 @@ export async function requestCoexistenceSync(
   if (!config.enabled) {
     throw new CoexistenceError("Active WHATSAPP_ENABLED antes de sincronizar: si no, los datos llegan pero no se procesan.")
   }
-  if (!config.accessToken || config.phoneNumberId !== settings.coexistencePhoneNumberId) {
+  if (!config.accessToken) {
+    throw new CoexistenceError("Falta WHATSAPP_ACCESS_TOKEN en el servidor. Defínalo en Dokploy y redespliegue antes de sincronizar.")
+  }
+  if (config.phoneNumberId !== settings.coexistencePhoneNumberId) {
     throw new CoexistenceError(
       `WHATSAPP_PHONE_NUMBER_ID del servidor no coincide con el número conectado (${settings.coexistencePhoneNumberId}). Actualice las variables en Dokploy y redespliegue antes de sincronizar.`
+    )
+  }
+
+  // An AI turn could otherwise run between a live message and the import of that chat's history,
+  // and the import moves the AI cursor past both. The switch in the inbox turns it off without a deploy.
+  if (kind === "history" && (await isAiGloballyEnabled())) {
+    throw new CoexistenceError(
+      "Apague la IA antes de sincronizar el historial: Bandeja de WhatsApp → interruptor de IA (no requiere redesplegar)."
     )
   }
 
@@ -183,6 +195,8 @@ export async function requestCoexistenceSync(
 }
 
 export interface CoexistenceState {
+  /** AI effectively on (env flag and the dashboard switch): blocks the history sync. */
+  aiActive: boolean
   appId: string | null
   configId: string | null
   graphVersion: string
@@ -224,6 +238,7 @@ export async function getCoexistenceState(now: Date = new Date()): Promise<Coexi
   const deadline = onboardedAt ? new Date(onboardedAt.getTime() + COEXISTENCE_SYNC_WINDOW_MS) : null
 
   return {
+    aiActive: await isAiGloballyEnabled(),
     appId: config.embeddedSignup.appId ?? null,
     configId: config.embeddedSignup.configId ?? null,
     graphVersion: graphVersion(),

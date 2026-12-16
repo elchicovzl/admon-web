@@ -6,7 +6,9 @@ const m = vi.hoisted(() => ({
   updateMany: vi.fn(),
   config: vi.fn(),
   fetch: vi.fn(),
+  aiOn: vi.fn(),
 }))
+vi.mock("../transitions", () => ({ isAiGloballyEnabled: m.aiOn }))
 
 vi.mock("@/lib/db/prisma", () => ({
   default: { whatsAppSettings: { upsert: m.upsert, findUnique: m.findUnique, updateMany: m.updateMany } },
@@ -43,6 +45,7 @@ beforeEach(() => {
   m.config.mockReturnValue(baseConfig)
   m.upsert.mockResolvedValue({})
   m.updateMany.mockResolvedValue({ count: 1 })
+  m.aiOn.mockResolvedValue(false)
 })
 
 describe("completeCoexistenceSignup (S2)", () => {
@@ -182,6 +185,29 @@ describe("requestCoexistenceSync (S3)", () => {
     expect(m.fetch).not.toHaveBeenCalled()
   })
 
+  it("refuses the history sync while the AI is on (env and dashboard switch), but not the contacts sync (S6b)", async () => {
+    m.findUnique.mockResolvedValue(onboarded)
+    m.aiOn.mockResolvedValue(true)
+
+    await expect(requestCoexistenceSync("history", NOW)).rejects.toThrow("Apague la IA")
+    expect(m.fetch).not.toHaveBeenCalled()
+    expect(m.updateMany).not.toHaveBeenCalled()
+
+    m.fetch.mockResolvedValueOnce(json({ messaging_product: "whatsapp", request_id: "REQ-1" }))
+    await expect(requestCoexistenceSync("contacts", NOW)).resolves.toEqual({ requestId: "REQ-1" })
+  })
+
+  it("reports a missing access token as such, not as a phone number mismatch (S6c)", async () => {
+    m.findUnique.mockResolvedValue(onboarded)
+    m.config.mockReturnValue({ ...baseConfig, accessToken: undefined })
+
+    const error = await requestCoexistenceSync("contacts", NOW).catch((e) => e)
+
+    expect(error.message).toContain("WHATSAPP_ACCESS_TOKEN")
+    expect(error.message).not.toContain("no coincide")
+    expect(m.fetch).not.toHaveBeenCalled()
+  })
+
   it("releases the claim when Meta rejects the call, so it can be retried", async () => {
     m.findUnique.mockResolvedValue(onboarded)
     m.fetch.mockResolvedValueOnce(json({ error: { message: "Unsupported", code: 100 } }, 400))
@@ -207,6 +233,7 @@ describe("getCoexistenceState", () => {
     })
 
     await expect(getCoexistenceState(NOW)).resolves.toEqual({
+      aiActive: false,
       appId: "APP1",
       configId: "CFG1",
       graphVersion: "v25.0",

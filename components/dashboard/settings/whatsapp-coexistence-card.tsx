@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState, useTransition } from 'react'
+import Link from 'next/link'
 import Script from 'next/script'
 import { useRouter } from 'next/navigation'
 import { CheckCircle2, Loader2, Smartphone } from 'lucide-react'
@@ -41,6 +42,9 @@ const formatDate = (iso: string | null) => (iso ? dateFormat.format(new Date(iso
 
 type Session = { wabaId: string; phoneNumberId?: string; businessId?: string }
 
+/** Meta's finish message normally arrives within seconds of the code; the code itself lasts 5 minutes. */
+const FINISH_TIMEOUT_MS = 60_000
+
 /**
  * Connects the company's current WhatsApp Business app number to the Cloud API (Coexistence)
  * with Meta Embedded Signup, then requests the one-shot contact and history syncs (SUPER_ADMIN).
@@ -54,6 +58,23 @@ export function WhatsAppCoexistenceCard({ state }: { state: CoexistenceState }) 
   const [pending, startTransition] = useTransition()
   const code = useRef<string | null>(null)
   const session = useRef<Session | null>(null)
+  const timeout = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  const clearPending = useCallback(() => {
+    if (timeout.current) clearTimeout(timeout.current)
+    timeout.current = null
+    code.current = null
+    session.current = null
+  }, [])
+
+  const stop = useCallback(
+    (message?: string) => {
+      clearPending()
+      setConnecting(false)
+      if (message) toast.error(message)
+    },
+    [clearPending]
+  )
 
   const configured = state.missingConfig.length === 0 && state.appId && state.configId
   const onboarded = state.onboardedAt !== null
@@ -62,19 +83,23 @@ export function WhatsAppCoexistenceCard({ state }: { state: CoexistenceState }) 
   const finish = useCallback(() => {
     if (!code.current || !session.current) return
     const input = { code: code.current, ...session.current }
-    code.current = null
-    session.current = null
+    clearPending()
     startTransition(async () => {
-      const result = await completeCoexistenceOnboarding(input)
-      setConnecting(false)
-      if (!result.success) {
-        toast.error(result.error ?? 'No se pudo completar la conexión')
-        return
+      try {
+        const result = await completeCoexistenceOnboarding(input)
+        if (!result.success) {
+          toast.error(result.error ?? 'No se pudo completar la conexión')
+          return
+        }
+        toast.success('Número conectado con Coexistence')
+        router.refresh()
+      } catch {
+        toast.error('No se pudo contactar al servidor. Revise la conexión e intente de nuevo.')
+      } finally {
+        setConnecting(false)
       }
-      toast.success('Número conectado con Coexistence')
-      router.refresh()
     })
-  }, [router])
+  }, [router, clearPending])
 
   useEffect(() => {
     if (!state.appId) return
@@ -90,29 +115,37 @@ export function WhatsAppCoexistenceCard({ state }: { state: CoexistenceState }) 
       if (message.kind === 'finish') {
         session.current = { wabaId: message.wabaId, phoneNumberId: message.phoneNumberId, businessId: message.businessId }
         finish()
+      } else if (message.kind === 'cancel') {
+        stop()
+        toast.info('Conexión cancelada en Meta')
       } else {
-        setConnecting(false)
-        if (message.kind === 'cancel') toast.info('Conexión cancelada en Meta')
-        else toast.error(message.message)
+        stop(message.message)
       }
     }
     window.addEventListener('message', onMessage)
-    return () => window.removeEventListener('message', onMessage)
-  }, [state.appId, state.graphVersion, finish])
+    return () => {
+      window.removeEventListener('message', onMessage)
+      if (timeout.current) clearTimeout(timeout.current)
+    }
+  }, [state.appId, state.graphVersion, finish, stop])
 
   const connect = () => {
     if (!window.FB || !state.configId) return
+    clearPending()
     setConnecting(true)
-    code.current = null
-    session.current = null
     window.FB.login(
       (response) => {
         const value = response.authResponse?.code
         if (!value) {
-          setConnecting(false)
+          stop()
           return
         }
         code.current = value
+        // The code alone is not enough: Meta must also post the finish message with the account id.
+        timeout.current = setTimeout(
+          () => stop('Meta no confirmó la conexión. Si el número quedó conectado, vuelva a intentarlo; si no, revise el registro en Meta.'),
+          FINISH_TIMEOUT_MS
+        )
         finish()
       },
       {
@@ -137,6 +170,7 @@ export function WhatsAppCoexistenceCard({ state }: { state: CoexistenceState }) 
   }
 
   const syncDisabled = (requestedAt: string | null) => pending || !state.syncWindowOpen || !serverReady || requestedAt !== null
+  const historyBlockedByAi = state.aiActive && state.historySyncRequestedAt === null
 
   return (
     <Card className="max-w-2xl">
@@ -197,8 +231,8 @@ export function WhatsAppCoexistenceCard({ state }: { state: CoexistenceState }) 
               <Alert>
                 <AlertTitle>Antes de sincronizar</AlertTitle>
                 <AlertDescription>
-                  En Dokploy ponga estos dos valores, junto con WHATSAPP_ENABLED=true y WHATSAPP_AI_ENABLED=false, y
-                  redespliegue. Después vuelva a esta página.
+                  En Dokploy ponga estos dos valores, junto con WHATSAPP_ENABLED=true, y redespliegue. Después vuelva a
+                  esta página.
                 </AlertDescription>
               </Alert>
             )}
@@ -210,11 +244,23 @@ export function WhatsAppCoexistenceCard({ state }: { state: CoexistenceState }) 
                   Pasó el plazo de 24 horas. Para sincronizar hay que desconectar el número desde la app y volver a conectarlo.
                 </p>
               )}
+              {historyBlockedByAi && (
+                <Alert>
+                  <AlertTitle>La IA está encendida</AlertTitle>
+                  <AlertDescription>
+                    Apáguela antes de sincronizar el historial con el interruptor de IA de la{' '}
+                    <Link href="/dashboard/whatsapp" className="font-medium underline">
+                      Bandeja de WhatsApp
+                    </Link>
+                    . No requiere redesplegar; después vuelva a esta página.
+                  </AlertDescription>
+                </Alert>
+              )}
               <div className="flex flex-wrap gap-2">
                 <Button variant="outline" onClick={() => sync('contacts')} disabled={syncDisabled(state.contactsSyncRequestedAt)}>
                   {state.contactsSyncRequestedAt ? `Contactos solicitados (${formatDate(state.contactsSyncRequestedAt)})` : 'Sincronizar contactos'}
                 </Button>
-                <Button variant="outline" onClick={() => sync('history')} disabled={syncDisabled(state.historySyncRequestedAt)}>
+                <Button variant="outline" onClick={() => sync('history')} disabled={syncDisabled(state.historySyncRequestedAt) || historyBlockedByAi}>
                   {state.historySyncRequestedAt ? `Historial solicitado (${formatDate(state.historySyncRequestedAt)})` : 'Sincronizar historial (6 meses)'}
                 </Button>
               </div>
