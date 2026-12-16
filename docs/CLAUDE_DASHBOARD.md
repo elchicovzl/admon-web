@@ -677,6 +677,17 @@ Sirve para avisarle al responsable de un sub-proceso que algo necesita su atenci
 - **Datos**: modelo `ProcessAttentionRequest` (tabla `process_attention_requests`, con RLS). `readAt` marca que el destinatario la leyó; `replyReadAt` marca que quien la envió vio la respuesta. El contador de la campana suma las solicitudes recibidas sin leer más las respuestas sin ver.
 - **Código**: acciones en `lib/actions/attention-request.actions.ts`, validaciones en `lib/validations/attention-request.schema.ts` (máximo 1000 caracteres) y UI en `components/dashboard/attention/`. La campana consulta cada 30 s, solo mientras la pestaña está visible (`usePolling`).
 
+### Alertas de sub-proceso devuelto
+
+Cuando un sub-proceso pasa a **Devuelto** (`RETURNED`, motivo obligatorio), `updateSubProcessStatus` llama a `notifySubProcessReturned` (`lib/notifications/subprocess-returned.ts`).
+
+- **Destinatarios**: el creador de la afiliación (`Affiliation.createdById`) y todos los `SUPER_ADMIN`, solo usuarios activos y nunca quien lo devolvió.
+- **Campana**: un ítem por destinatario en la misma campana de procesos ("X devolvió un sub-proceso", con el motivo y el enlace al sub-proceso). Se marca como leído con las mismas acciones de la campana.
+- **Correo**: plantilla `emails/subprocess-returned-email.tsx` vía `sendSubProcessReturnedEmail` (`lib/email.ts`), con el motivo y un botón al sub-proceso (base `AUTH_URL`).
+- **Nunca bloquea**: si falla la base o el correo, el cambio de estado ya quedó guardado; el error solo se registra en el log.
+- **Datos**: modelo `ProcessEventNotification` (tabla `process_event_notifications`, con RLS). `reason` guarda una copia del motivo, porque el sub-proceso borra `statusReason` cuando sale de Devuelto.
+- **Listado**: el filtro de estado de `/dashboard/affiliations` tiene la opción "Con devoluciones" (afiliaciones con al menos un sub-proceso devuelto) y la fila muestra el badge rojo "N devuelto(s)".
+
 ### Bandeja de WhatsApp (`/dashboard/whatsapp`)
 
 - Página server (`app/dashboard/whatsapp/page.tsx`) con Suspense + esqueleto; carga la primera

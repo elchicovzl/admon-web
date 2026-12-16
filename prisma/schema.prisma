@@ -74,6 +74,8 @@ model User {
   sentEmails                     SentEmail[]              @relation("SentEmailSentBy")
   sentAttentionRequests          ProcessAttentionRequest[] @relation("AttentionRequestSender")
   receivedAttentionRequests      ProcessAttentionRequest[] @relation("AttentionRequestRecipient")
+  processEventNotifications      ProcessEventNotification[] @relation("ProcessEventRecipient")
+  actedProcessEvents             ProcessEventNotification[] @relation("ProcessEventActor")
 
   // WhatsApp in-app notifications addressed to this user
   notifications                  Notification[]           @relation("UserNotifications")
@@ -747,6 +749,7 @@ model AffiliationSubProcess {
   statusLogs        AffiliationStatusLog[]
   beneficiaries     AffiliationSubProcessBeneficiary[]
   attentionRequests ProcessAttentionRequest[]
+  eventNotifications ProcessEventNotification[]
 
   @@map("affiliation_subprocesses")
   @@index([affiliationId])
@@ -2165,4 +2168,28 @@ model ProcessAttentionRequest {
   @@index([senderId, repliedAt(sort: Desc)])
   @@index([subProcessId, createdAt(sort: Desc)])
   @@map("process_attention_requests")
+}
+
+// System events about a sub-process shown in the process attention bell (separate from WhatsApp).
+enum ProcessEventType {
+  SUBPROCESS_RETURNED
+}
+
+// One row per recipient. `reason` is a snapshot: the sub-process clears statusReason when it leaves RETURNED.
+model ProcessEventNotification {
+  id           String                @id @default(cuid())
+  type         ProcessEventType
+  userId       String
+  user         User                  @relation("ProcessEventRecipient", fields: [userId], references: [id], onDelete: Cascade)
+  subProcessId String
+  subProcess   AffiliationSubProcess @relation(fields: [subProcessId], references: [id], onDelete: Cascade)
+  actorId      String?
+  actor        User?                 @relation("ProcessEventActor", fields: [actorId], references: [id], onDelete: SetNull)
+  reason       String?               @db.Text
+  readAt       DateTime?
+  createdAt    DateTime              @default(now())
+
+  @@index([userId, readAt, createdAt(sort: Desc)])
+  @@index([subProcessId])
+  @@map("process_event_notifications")
 }

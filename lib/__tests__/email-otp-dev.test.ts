@@ -27,6 +27,7 @@ vi.mock('@react-email/render', () => ({ render: renderMock }))
 vi.mock('@/emails/otp-email', () => ({ default: () => null }))
 vi.mock('@/emails/login-success-email', () => ({ default: () => null }))
 vi.mock('@/emails/affiliation-completed-email', () => ({ default: () => null }))
+vi.mock('@/emails/subprocess-returned-email', () => ({ default: () => null }))
 vi.mock('@aws-sdk/client-s3', () => ({
   S3Client: class {},
   GetObjectCommand: class {},

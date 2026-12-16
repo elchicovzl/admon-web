@@ -3,17 +3,20 @@
  * assignee replies to the sender. Shown in the header attention bell and on the sub-process page.
  */
 
-/** REQUEST: someone asked me for attention. REPLY: the assignee answered my request. */
-export type AttentionFeedItemKind = 'REQUEST' | 'REPLY'
+/**
+ * REQUEST: someone asked me for attention. REPLY: the assignee answered my request.
+ * RETURNED: a sub-process I created (or, as admin, any) was marked Devuelto; `message` is the reason.
+ */
+export type AttentionFeedItemKind = 'REQUEST' | 'REPLY' | 'RETURNED'
 
 export interface AttentionFeedItem {
-  /** Attention request id (the same request can appear as REQUEST for one user and REPLY for another). */
+  /** Attention request id (the same request can appear as REQUEST for one user and REPLY for another), or process event id for RETURNED. */
   id: string
   kind: AttentionFeedItemKind
   read: boolean
   /** When the request was sent (REQUEST) or answered (REPLY). */
   eventAt: Date
-  /** The other person: the sender for REQUEST, the assignee for REPLY. */
+  /** The other person: the sender for REQUEST, the assignee for REPLY, who returned it for RETURNED. */
   counterpartName: string
   /** Sub-process type and client, e.g. "ARL · Juan Pérez". */
   subProcessLabel: string

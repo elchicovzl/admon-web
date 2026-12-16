@@ -179,14 +179,48 @@ function toFeedItem(row: FeedRow, kind: AttentionFeedItem['kind']): AttentionFee
   }
 }
 
-/** Requests sent to me plus replies to my requests, newest first, with the unread total. */
+const eventSelect = {
+  id: true,
+  readAt: true,
+  reason: true,
+  createdAt: true,
+  actor: { select: { name: true, email: true } },
+  subProcess: feedSelect.subProcess,
+} as const
+
+type EventRow = {
+  id: string
+  readAt: Date | null
+  reason: string | null
+  createdAt: Date
+  actor: { name: string | null; email: string } | null
+  subProcess: FeedRow['subProcess']
+}
+
+/** A sub-process I am alerted about because it was marked RETURNED (Devuelto). */
+function toEventFeedItem(row: EventRow): AttentionFeedItem {
+  return {
+    id: row.id,
+    kind: 'RETURNED',
+    read: row.readAt !== null,
+    eventAt: row.createdAt,
+    counterpartName: row.actor ? displayName(row.actor) : 'Un usuario',
+    subProcessLabel: `${SubProcessTypeLabels[row.subProcess.type]} · ${row.subProcess.affiliation.client.fullName}`,
+    link: subProcessPath(row.subProcess.affiliationId, row.subProcess.id),
+    message: row.reason ?? '',
+    reply: null,
+    canReply: false,
+  }
+}
+
+/** Requests sent to me, replies to my requests and my returned-sub-process alerts, newest first, with the unread total. */
 export async function getAttentionFeed(): Promise<ActionResponse<AttentionFeed>> {
   try {
     const authCheck = await requireActiveUser()
     if (!authCheck.authorized) return fail(authCheck.error)
     const me = authCheck.userId
 
-    const [received, answered, unreadReceived, unreadReplies] = await Promise.all([
+    const [received, answered, unreadReceived, unreadReplies, events, unreadEvents] = await Promise.all([
       prisma.processAttentionRequest.findMany({
         where: { recipientId: me },
         orderBy: { createdAt: 'desc' },
@@ -201,16 +235,24 @@ export async function getAttentionFeed(): Promise<ActionResponse<AttentionFeed>>
       }),
       prisma.processAttentionRequest.count({ where: { recipientId: me, readAt: null } }),
       prisma.processAttentionRequest.count({ where: { senderId: me, repliedAt: { not: null }, replyReadAt: null } }),
+      prisma.processEventNotification.findMany({
+        where: { userId: me },
+        orderBy: { createdAt: 'desc' },
+        take: ATTENTION_FEED_SIZE,
+        select: eventSelect,
+      }),
+      prisma.processEventNotification.count({ where: { userId: me, readAt: null } }),
     ])
 
     const items = [
       ...received.map((row) => toFeedItem(row, 'REQUEST')),
       ...answered.map((row) => toFeedItem(row, 'REPLY')),
+      ...events.map(toEventFeedItem),
     ]
       .sort((a, b) => b.eventAt.getTime() - a.eventAt.getTime())
       .slice(0, ATTENTION_FEED_SIZE)
 
-    return { success: true, data: { unreadCount: unreadReceived + unreadReplies, items } }
+    return { success: true, data: { unreadCount: unreadReceived + unreadReplies + unreadEvents, items } }
   } catch (error) {
     console.error('getAttentionFeed failed', error)
     return fail(GENERIC_ERROR)
@@ -237,6 +279,10 @@ export async function markAttentionRead(input: { id: string }): Promise<ActionRe
         where: { id, senderId: authCheck.userId, repliedAt: { not: null }, replyReadAt: null },
         data: { replyReadAt: now },
       }),
+      prisma.processEventNotification.updateMany({
+        where: { id, userId: authCheck.userId, readAt: null },
+        data: { readAt: now },
+      }),
     ])
     return { success: true }
   } catch (error) {
@@ -259,6 +305,10 @@ export async function markAllAttentionRead(): Promise<ActionResponse> {
       prisma.processAttentionRequest.updateMany({
         where: { senderId: authCheck.userId, repliedAt: { not: null }, replyReadAt: null },
         data: { replyReadAt: now },
+      }),
+      prisma.processEventNotification.updateMany({
+        where: { userId: authCheck.userId, readAt: null },
+        data: { readAt: now },
       }),
     ])
     return { success: true }

@@ -65,6 +65,7 @@ import {
   AffiliationProcessTypeLabels,
 } from '@/lib/types/affiliation.types'
 import type { ActionResponse } from '@/lib/types'
+import { notifySubProcessReturned } from '@/lib/notifications/subprocess-returned'
 
 // ========================================
 // HELPER FUNCTIONS
@@ -985,6 +986,15 @@ export async function updateSubProcessStatus(
           },
         }),
       ])
+    }
+
+    // Returned alerts (bell + email to the affiliation creator and admins). Never throws.
+    if (data.status === AffiliationSubProcessStatus.RETURNED && data.reason) {
+      await notifySubProcessReturned({
+        subProcessId: data.subProcessId,
+        actorId: authCheck.userId!,
+        reason: data.reason,
+      })
     }
 
     revalidatePath('/dashboard/affiliations')

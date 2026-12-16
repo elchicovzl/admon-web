@@ -4,6 +4,7 @@ import { S3Client, GetObjectCommand } from '@aws-sdk/client-s3'
 import OtpEmail from '@/emails/otp-email'
 import LoginSuccessEmail from '@/emails/login-success-email'
 import AffiliationCompletedEmail from '@/emails/affiliation-completed-email'
+import SubProcessReturnedEmail from '@/emails/subprocess-returned-email'
 
 // Lazy singleton: never construct at module load — RESEND_API_KEY is a runtime
 // secret and is absent during `next build` (collect-page-data would throw).
@@ -249,6 +250,34 @@ export async function sendOtpEmail({
   return sendEmail({
     to,
     subject: 'Tu codigo de acceso - Administracion Segura',
+    html,
+  })
+}
+
+/**
+ * Alert that a sub-process was marked RETURNED (Devuelto). `path` is app-relative and is turned
+ * into an absolute link with AUTH_URL, same base the email header uses.
+ */
+export async function sendSubProcessReturnedEmail({
+  to,
+  path,
+  ...props
+}: {
+  to: string
+  recipientName: string
+  actorName: string
+  reason: string
+  subProcessLabel: string
+  clientName: string
+  affiliationNumber: string
+  path: string
+}) {
+  const baseUrl = (process.env.AUTH_URL ?? 'https://administracionsegura.co').replace(/\/$/, '')
+  const html = await render(SubProcessReturnedEmail({ ...props, url: `${baseUrl}${path}` }))
+
+  return sendEmail({
+    to,
+    subject: `Sub-proceso devuelto: ${props.subProcessLabel} · ${props.clientName} (${props.affiliationNumber})`,
     html,
   })
 }
