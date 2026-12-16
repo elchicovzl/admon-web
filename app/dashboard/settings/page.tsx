@@ -8,6 +8,8 @@ import { ConfiguracionEmpresaForm } from '@/components/dashboard/configuracion-e
 import { getConfiguracionEmpresa } from '@/lib/actions/configuracion-empresa.actions'
 import { WhatsAppAiLimitsForm } from '@/components/dashboard/settings/whatsapp-ai-limits-form'
 import { getAiLimitSettings } from '@/lib/actions/whatsapp.actions'
+import { WhatsAppCoexistenceCard } from '@/components/dashboard/settings/whatsapp-coexistence-card'
+import { getCoexistenceOnboarding } from '@/lib/actions/whatsapp-coexistence.actions'
 
 export const metadata: Metadata = {
   title: 'Configuración | Dashboard',
@@ -32,6 +34,7 @@ export default async function SettingsPage() {
       : null
   // The action re-checks SUPER_ADMIN against the database; a failed read shows the error.
   const lecturaLimitesIa = esSuperAdmin ? await getAiLimitSettings() : null
+  const lecturaCoexistencia = esSuperAdmin ? await getCoexistenceOnboarding() : null
 
   return (
     <div className="space-y-6">
@@ -69,6 +72,16 @@ export default async function SettingsPage() {
             email: configuracionEmpresa?.email ?? '',
           }}
         />
+      )}
+
+      {lecturaCoexistencia?.success && lecturaCoexistencia.data && (
+        <WhatsAppCoexistenceCard state={lecturaCoexistencia.data} />
+      )}
+      {lecturaCoexistencia && !lecturaCoexistencia.success && (
+        <Alert variant="destructive" className="max-w-2xl">
+          <AlertTitle>WhatsApp: conectar número</AlertTitle>
+          <AlertDescription>{lecturaCoexistencia.error ?? 'No se pudo leer el estado de la conexión'}</AlertDescription>
+        </Alert>
       )}
 
       {lecturaLimitesIa?.success && lecturaLimitesIa.data && (

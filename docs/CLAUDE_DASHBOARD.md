@@ -641,6 +641,28 @@ Estados: `AI`, `HUMAN`, `ESCALATED`, `CLOSED`. La lógica pura vive en
   el PR de acciones de cabecera (2.4) y deberán llamar a `requireWhatsAppAuth()`.
 - Notificaciones: ver la sección siguiente.
 
+### Conectar el número actual (Coexistence)
+
+El número que la empresa usa en la app WhatsApp Business se conecta a la Cloud API sin dejar de funcionar en el celular. Meta lo exige por Embedded Signup y solo para apps aprobadas como **Tech Provider** (aunque sea el número propio). El "registro alojado por Meta" NO sirve: solo da de alta números nuevos.
+
+**Configuración en Meta (una vez):**
+1. App Dashboard → WhatsApp: incorporarse como *Independent Tech Provider* y aprobar la revisión de la app (`whatsapp_business_messaging`, `whatsapp_business_management`).
+2. Facebook Login for Business → Configurations → *Create from template* → "WhatsApp Embedded Signup Configuration With 60 Expiration Token". El ID es `WHATSAPP_ES_CONFIG_ID`.
+3. Facebook Login for Business → Settings: activar Client OAuth, Web OAuth, Enforce HTTPS, Embedded Browser OAuth, Strict Mode y Login with the JavaScript SDK; agregar el dominio en *Allowed domains* y *Valid OAuth redirect URIs*.
+4. WhatsApp → Configuración → Webhook: `https://<dominio>/api/whatsapp/webhook`, token `WHATSAPP_VERIFY_TOKEN`; suscribir `messages`, `smb_message_echoes`, `history`, `smb_app_state_sync` y `account_update`.
+
+**Pasos (SUPER_ADMIN, Configuración → "WhatsApp: conectar número actual"):**
+1. En Dokploy: `META_APP_ID`, `WHATSAPP_ES_CONFIG_ID`, `WHATSAPP_APP_SECRET`. Redesplegar.
+2. "Conectar número actual": Meta pide el número y muestra un código que se confirma en la app del celular (versión 2.24.17 o superior). El servidor canjea el código, suscribe la app a la cuenta (`subscribed_apps`) y guarda `WHATSAPP_WABA_ID` y `WHATSAPP_PHONE_NUMBER_ID`, que la tarjeta muestra.
+3. En Dokploy: esos dos valores, `WHATSAPP_ACCESS_TOKEN` (System User con acceso a la cuenta), `WHATSAPP_GRAPH_VERSION`, `WHATSAPP_VERIFY_TOKEN`, `WHATSAPP_ENABLED=true`. Redesplegar. La IA se apaga sin redesplegar con el interruptor de IA de la Bandeja de WhatsApp (SUPER_ADMIN); la IA solo responde con `WHATSAPP_AI_ENABLED=true` **y** ese interruptor encendido.
+4. **Dentro de las 24 h** de la conexión: "Sincronizar contactos" y después "Sincronizar historial". El historial se rechaza mientras la IA esté encendida (la importación mueve el cursor de la IA y podría dejar sin respuesta un mensaje en vivo); la tarjeta lo avisa y enlaza al interruptor. Cada una se puede pedir una sola vez (`smb_app_data`); si pasa el plazo hay que desconectar el número desde la app y volver a conectarlo.
+
+**Qué hace el sistema con los datos sincronizados** (`lib/whatsapp/coexistence-import.ts`, despachado desde `process-event.ts` para los eventos `OTHER` con `field` `history` / `smb_app_state_sync`):
+- **Historial (últimos 180 días)**: crea las conversaciones como HUMANO (evento `HISTORY_IMPORT`) e inserta los mensajes (idempotente por `wamid`; OUT con origen `PHONE_APP` si los mandó el número de la empresa). No cambia estados, no abre la ventana de 24 h, no suma no leídos, no notifica, no programa la IA, no crea leads y no descarga media (los adjuntos se ven como "Imagen", "Documento", etc.). Mueve `aiCursorAt` para que la IA nunca conteste mensajes viejos. Si el negocio no compartió el historial (error 2593109) solo se registra un aviso.
+- **Contactos**: guarda el nombre de la agenda del celular en `WhatsAppContact.phoneBookName`. La bandeja muestra: nombre del cliente → nombre de agenda → nombre de perfil → teléfono.
+
+**Código**: `lib/whatsapp/coexistence-onboarding.ts` (canje, suscripción, sincronizaciones; el token del negocio nunca se guarda), `lib/actions/whatsapp-coexistence.actions.ts` (SUPER_ADMIN), `lib/whatsapp/embedded-signup-message.ts` (mensajes del popup; solo se aceptan de `https://*.facebook.com`), `components/dashboard/settings/whatsapp-coexistence-card.tsx`.
+
 ### Notificaciones de WhatsApp (solo en la app, sin email)
 
 - `lib/notifications/notify.ts` implementa `NotifyPort` y se registra en `registerWhatsAppWorkers`

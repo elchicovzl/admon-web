@@ -1,3 +1,4 @@
+import { applyContactSync, importHistoryChunk } from "./coexistence-import"
 import { processEcho } from "./echoes"
 import { processInboundMessage } from "./inbound"
 import type { ProcessOutcome, StoredWebhookEvent } from "./event-worker"
@@ -22,9 +23,20 @@ async function processStatus(payload: unknown, receivedAt: Date): Promise<void> 
 }
 
 /**
+ * OTHER items are whole changes the splitter does not break up. The Coexistence syncs are among
+ * them: `history` (past chats) and `smb_app_state_sync` (phone contacts). Anything else, such as
+ * `account_update`, has nothing to process.
+ */
+async function processOther(payload: unknown, receivedAt: Date): Promise<void> {
+  const field = asRecord(payload)?.field
+  if (field === "history") return importHistoryChunk(payload, receivedAt)
+  if (field === "smb_app_state_sync") return applyContactSync(payload)
+}
+
+/**
  * Dispatches one stored webhook item by kind. Plugged into `wa.event.process` through
  * `setEventProcessor`. Throwing leaves the raw event intact for retry (S-WC-9).
- * ECHO is reconciled against our own sends (`echoes.ts`); OTHER has nothing to process.
+ * ECHO is reconciled against our own sends (`echoes.ts`); OTHER goes to `processOther`.
  */
 export async function processWebhookEvent(
   event: StoredWebhookEvent,
@@ -39,6 +51,6 @@ export async function processWebhookEvent(
       await processEcho(event.payload, { eventId: event.id, receivedAt })
       return
     default:
-      return
+      return processOther(event.payload, receivedAt)
   }
 }

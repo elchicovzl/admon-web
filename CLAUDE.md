@@ -134,6 +134,7 @@ Se validan **al arrancar el servidor** (`instrumentation.ts` → `lib/config/run
 | `WHATSAPP_ENABLED`, `WHATSAPP_AI_ENABLED`, `WHATSAPP_AI_DRAFTS_ENABLED` | `false` | — |
 | `WHATSAPP_APP_SECRET`, `WHATSAPP_VERIFY_TOKEN`, `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_WABA_ID`, `WHATSAPP_GRAPH_VERSION` | — | `WHATSAPP_ENABLED=true` |
 | `WHATSAPP_TEMPLATE_RESUME`, `WHATSAPP_TEMPLATE_PROCESS_UPDATE`, `WHATSAPP_APPROVED_TEMPLATES` (CSV) | vacío | opcional (se conocen tras aprobar plantillas en Meta) |
+| `META_APP_ID`, `WHATSAPP_ES_CONFIG_ID` | — | opcional; los usa "Conectar número actual (Coexistence)" en Configuración |
 | `WHATSAPP_TEMPLATE_LANG` | `es` | — |
 | `ANTHROPIC_API_KEY`, `AI_CHAT_MODEL`, `OPENAI_API_KEY` | — | `WHATSAPP_AI_ENABLED=true` |
 | `AI_EMBEDDING_MODEL` / `AI_EMBEDDING_DIMENSIONS` / `AI_STT_MODEL` | `text-embedding-3-small` / `1536` / `gpt-4o-mini-transcribe` | — |

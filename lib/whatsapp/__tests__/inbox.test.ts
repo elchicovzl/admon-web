@@ -262,3 +262,13 @@ describe('formatBadgeCount', () => {
     }
   })
 })
+
+describe("resolveDisplayName", () => {
+  it("prefers the Client name, then the phone-book name (Coexistence), then the profile name, then the phone", () => {
+    const base = { clientName: null, phoneBookName: null, profileName: null, waId: "573001112233" }
+    expect(resolveDisplayName({ ...base, clientName: "Juan Pérez", phoneBookName: "Juancho", profileName: "JP" })).toBe("Juan Pérez")
+    expect(resolveDisplayName({ ...base, phoneBookName: "Juancho", profileName: "JP" })).toBe("Juancho")
+    expect(resolveDisplayName({ ...base, phoneBookName: "  ", profileName: "JP" })).toBe("JP")
+    expect(resolveDisplayName(base)).toBe("+573001112233")
+  })
+})

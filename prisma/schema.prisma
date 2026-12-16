@@ -1813,6 +1813,8 @@ model WhatsAppContact {
   id           String             @id @default(cuid())
   waId         String             @unique
   profileName  String?
+  // Name saved on the business phone (Coexistence contact sync). Shown before profileName.
+  phoneBookName String?
   clientId     String?
   client       Client?            @relation(fields: [clientId], references: [id], onDelete: SetNull)
   matchStatus  ContactMatchStatus @default(UNMATCHED)
@@ -2049,6 +2051,17 @@ model WhatsAppSettings {
   maxConsecutiveFailures Int?
   // Added to AI_FORBIDDEN_TOPICS.
   forbiddenTopics        String[] @default([])
+  // Coexistence onboarding (Embedded Signup) of the existing WhatsApp Business app number.
+  coexistenceWabaId          String?
+  coexistencePhoneNumberId   String?
+  coexistenceBusinessId      String?
+  coexistenceOnboardedAt     DateTime?
+  coexistenceOnboardedById   String?
+  // One-shot syncs (smb_app_data), allowed once each within 24 h of onboarding.
+  contactsSyncRequestedAt    DateTime?
+  contactsSyncRequestId      String?
+  historySyncRequestedAt     DateTime?
+  historySyncRequestId       String?
   updatedById            String?
   updatedAt              DateTime @updatedAt
 

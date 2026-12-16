@@ -95,6 +95,34 @@ async function postJson(path: string, body: unknown, config: ClientConfig): Prom
   })
 }
 
+/**
+ * Authenticated Graph call with an explicit token (Coexistence onboarding uses the business token
+ * from Embedded Signup, not the env token). Same timeout and token redaction as every other call.
+ */
+export async function callGraph(
+  path: string,
+  options: { method: "GET" | "POST"; body?: unknown; accessToken: string; graphVersion?: string }
+): Promise<Record<string, unknown>> {
+  if (!options.accessToken) throw new CloudApiError("WhatsApp Cloud API token is missing", null, null, false)
+  const config: ClientConfig = {
+    accessToken: options.accessToken,
+    phoneNumberId: "",
+    graphVersion: options.graphVersion ?? DEFAULT_GRAPH_VERSION,
+  }
+  const body =
+    options.method === "POST"
+      ? await postJson(path, options.body ?? {}, config)
+      : await (await request(path, { method: "GET" }, config)).json().catch(() => null)
+  const record = asRecord(body)
+  if (!record) throw new CloudApiError("WhatsApp Cloud API returned an unreadable response", null, null, false)
+  return record
+}
+
+/** Env credentials for calls on the configured number (token, phone number id, Graph version). */
+export function configuredNumber(): { accessToken: string; phoneNumberId: string; graphVersion: string } {
+  return clientConfig()
+}
+
 export interface SendResult {
   /** Provider message id (wamid) Meta assigned to the accepted message (WC-11). */
   wamid: string

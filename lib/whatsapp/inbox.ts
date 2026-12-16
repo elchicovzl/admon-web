@@ -120,13 +120,14 @@ export const MARKER_LABEL: Record<ConversationMarker, string> = {
   AMBIGUOUS: 'Ambiguo',
 }
 
-/** Client name, else the WhatsApp profile name, else the phone (WI-3). */
+/** Client name, else the name saved on the business phone (Coexistence), else the WhatsApp profile name, else the phone (WI-3). */
 export function resolveDisplayName(input: {
   clientName: string | null
+  phoneBookName?: string | null
   profileName: string | null
   waId: string
 }): string {
-  return input.clientName?.trim() || input.profileName?.trim() || `+${input.waId}`
+  return input.clientName?.trim() || input.phoneBookName?.trim() || input.profileName?.trim() || `+${input.waId}`
 }
 
 /** "lun 8:00": weekday and 24 h time in Bogota, whatever the server or browser zone. */
