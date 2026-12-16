@@ -228,3 +228,13 @@ describe("runtime config", () => {
     })
   })
 })
+
+describe("Embedded Signup config (Coexistence)", () => {
+  it("reads META_APP_ID and WHATSAPP_ES_CONFIG_ID without making them required", () => {
+    expect(validateRuntimeConfig({ META_APP_ID: "123", WHATSAPP_ES_CONFIG_ID: "456" } as unknown as NodeJS.ProcessEnv).whatsapp.embeddedSignup).toEqual({
+      appId: "123",
+      configId: "456",
+    })
+    expect(validateRuntimeConfig({} as NodeJS.ProcessEnv).whatsapp.embeddedSignup).toEqual({ appId: undefined, configId: undefined })
+  })
+})

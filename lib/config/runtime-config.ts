@@ -66,6 +66,11 @@ const envSchema = z.object({
   WHATSAPP_WABA_ID: optionalString,
   WHATSAPP_GRAPH_VERSION: optionalString,
 
+  // Coexistence onboarding (Embedded Signup): Meta app id and the Facebook Login for Business
+  // configuration id. Optional; without them the "Conectar número" section explains what is missing.
+  META_APP_ID: optionalString,
+  WHATSAPP_ES_CONFIG_ID: optionalString,
+
   // Templates: names are only known after Meta approves them (OPS-G4), so they stay optional.
   WHATSAPP_TEMPLATE_RESUME: optionalString,
   WHATSAPP_TEMPLATE_PROCESS_UPDATE: optionalString,
@@ -171,6 +176,11 @@ export interface WhatsAppConfig {
   phoneNumberId?: string
   wabaId?: string
   graphVersion?: string
+  /** Embedded Signup (Coexistence onboarding). Both optional. */
+  embeddedSignup: {
+    appId?: string
+    configId?: string
+  }
   templates: {
     resume?: string
     processUpdate?: string
@@ -227,6 +237,10 @@ function buildConfig(env: ParsedEnv): RuntimeConfig {
       phoneNumberId: env.WHATSAPP_PHONE_NUMBER_ID,
       wabaId: env.WHATSAPP_WABA_ID,
       graphVersion: env.WHATSAPP_GRAPH_VERSION,
+      embeddedSignup: {
+        appId: env.META_APP_ID,
+        configId: env.WHATSAPP_ES_CONFIG_ID,
+      },
       templates: {
         resume: env.WHATSAPP_TEMPLATE_RESUME,
         processUpdate: env.WHATSAPP_TEMPLATE_PROCESS_UPDATE,
