@@ -22,16 +22,16 @@ import {
 } from '@prisma/client'
 import {
   AffiliationProcessTypeLabels,
-  AffiliationGlobalStatusLabels,
+  AffiliationStatusFilterLabels,
   SubProcessTypeLabels,
-  type AffiliationGlobalStatus,
+  type AffiliationStatusFilter,
 } from '@/lib/types/affiliation.types'
 
 export interface AffiliationTableFilters {
   searchQuery: string
   selectedProcessType: AffiliationProcessType | null
   selectedSubProcessTypes: AffiliationSubProcessType[]
-  selectedStatus: AffiliationGlobalStatus | null
+  selectedStatus: AffiliationStatusFilter | null
 }
 
 interface AffiliationTableFiltersProps {
@@ -67,7 +67,7 @@ export function AffiliationTableFiltersBar({
 
   const processTypes = Object.values(AffiliationProcessType)
   const subProcessTypes = Object.values(AffiliationSubProcessType)
-  const globalStatuses: AffiliationGlobalStatus[] = ['not_started', 'in_progress', 'completed']
+  const statusFilters = Object.keys(AffiliationStatusFilterLabels) as AffiliationStatusFilter[]
 
   return (
     <div className="space-y-3">
@@ -115,18 +115,18 @@ export function AffiliationTableFiltersBar({
           onValueChange={(value) =>
             onFiltersChange({
               ...filters,
-              selectedStatus: value === 'all' ? null : (value as AffiliationGlobalStatus),
+              selectedStatus: value === 'all' ? null : (value as AffiliationStatusFilter),
             })
           }
         >
-          <SelectTrigger className="w-full sm:w-[160px]">
+          <SelectTrigger className="w-full sm:w-[180px]">
             <SelectValue placeholder="Estado" />
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="all">Todos los estados</SelectItem>
-            {globalStatuses.map((status) => (
+            {statusFilters.map((status) => (
               <SelectItem key={status} value={status}>
-                {AffiliationGlobalStatusLabels[status]}
+                {AffiliationStatusFilterLabels[status]}
               </SelectItem>
             ))}
           </SelectContent>

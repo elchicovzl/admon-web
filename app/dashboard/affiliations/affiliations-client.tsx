@@ -18,7 +18,7 @@ import {
   type AffiliationTableFilters,
 } from '@/components/dashboard/affiliations/affiliations-table-filters'
 import {
-  getAffiliationGlobalStatus,
+  matchesAffiliationStatusFilter,
   type AffiliationWithRelations,
 } from '@/lib/types/affiliation.types'
 import { AffiliationProcessType } from '@prisma/client'
@@ -117,7 +117,7 @@ export function AffiliationsClient({
         if (!hasMatch) return false
       }
 
-      if (filters.selectedStatus && getAffiliationGlobalStatus(aff.subProcesses) !== filters.selectedStatus) {
+      if (filters.selectedStatus && !matchesAffiliationStatusFilter(aff.subProcesses, filters.selectedStatus)) {
         return false
       }
 

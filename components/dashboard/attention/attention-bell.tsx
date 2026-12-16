@@ -14,13 +14,25 @@ import type { AttentionFeedItem } from '@/lib/types/attention-request.types'
 import { cn } from '@/lib/utils'
 import { useAttentionFeed } from './use-attention-feed'
 
+function itemTitle(item: AttentionFeedItem): string {
+  switch (item.kind) {
+    case 'REQUEST':
+      return `${item.counterpartName} solicita tu atención`
+    case 'REPLY':
+      return `${item.counterpartName} respondió tu solicitud`
+    case 'RETURNED':
+      return `${item.counterpartName} devolvió un sub-proceso`
+  }
+}
+
 function formatBadge(count: number): string {
   return count > 99 ? '99+' : String(count)
 }
 
 /**
  * Process attention bell in the dashboard header, separate from the WhatsApp bell. Shows requests
- * other users sent me about my sub-processes (with an inline reply box) and replies to my requests.
+ * other users sent me about my sub-processes (with an inline reply box), replies to my requests
+ * and alerts about returned (Devuelto) sub-processes.
  * Every item links to its sub-process.
  */
 export function AttentionBell() {
@@ -43,7 +55,7 @@ export function AttentionBell() {
           variant="ghost"
           size="icon"
           className="relative"
-          aria-label={hasUnread ? `Solicitudes de atención, ${unread} sin leer` : 'Solicitudes de atención'}
+          aria-label={hasUnread ? `Notificaciones de procesos, ${unread} sin leer` : 'Notificaciones de procesos'}
         >
           <Bell className={cn('size-5', hasUnread && 'text-amber-600 motion-safe:animate-pulse motion-reduce:animate-none')} />
           {hasUnread && (
@@ -56,7 +68,7 @@ export function AttentionBell() {
 
       <PopoverContent align="end" className="w-96 p-0">
         <div className="flex items-center justify-between gap-2 border-b px-3 py-2">
-          <p className="text-sm font-semibold">Solicitudes de atención</p>
+          <p className="text-sm font-semibold">Notificaciones de procesos</p>
           <Button
             variant="ghost"
             size="icon"
@@ -73,7 +85,7 @@ export function AttentionBell() {
         <div className="max-h-[28rem] overflow-y-auto" role="list" aria-live="polite">
           {!feed && <p className="px-3 py-6 text-center text-sm text-muted-foreground">Cargando...</p>}
           {feed && feed.items.length === 0 && (
-            <p className="px-3 py-6 text-center text-sm text-muted-foreground">No tiene solicitudes</p>
+            <p className="px-3 py-6 text-center text-sm text-muted-foreground">No tiene notificaciones</p>
           )}
           {feed?.items.map((item) => (
             <AttentionItem
@@ -136,12 +148,17 @@ function AttentionItem({ item, onNavigate, onMarkRead, onReply }: AttentionItemP
       />
       <div className="min-w-0 flex-1 space-y-1">
         <p className={cn('truncate', !item.read && 'font-semibold')}>
-          {isRequest ? `${item.counterpartName} solicita tu atención` : `${item.counterpartName} respondió tu solicitud`}
+          {itemTitle(item)}
         </p>
         <Link href={item.link} onClick={onNavigate} className="block truncate text-xs font-medium text-primary hover:underline">
           {item.subProcessLabel}
         </Link>
-        <p className="whitespace-pre-wrap break-words text-muted-foreground">{item.message}</p>
+        {item.message && (
+          <p className="whitespace-pre-wrap break-words text-muted-foreground">
+            {item.kind === 'RETURNED' && <span className="font-medium text-red-700 dark:text-red-400">Motivo: </span>}
+            {item.message}
+          </p>
+        )}
         {item.reply && (
           <p className="flex gap-1 whitespace-pre-wrap break-words">
             <CornerDownRight aria-hidden className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />

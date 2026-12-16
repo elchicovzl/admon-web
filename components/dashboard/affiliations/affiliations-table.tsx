@@ -49,6 +49,7 @@ import {
   AffiliationProcessTypeLabels,
   AffiliationGlobalStatusLabels,
   getAffiliationGlobalStatus,
+  countReturnedSubProcesses,
 } from '@/lib/types/affiliation.types'
 import { TypeBadge } from './status-badge'
 import { DisabilitySubRow } from './disability-sub-row'
@@ -273,6 +274,7 @@ export function AffiliationsTable({
           {paginatedAffiliations.map((affiliation) => {
             const progress = calculateProgress(affiliation)
             const globalStatus = getAffiliationGlobalStatus(affiliation.subProcesses)
+            const returnedCount = countReturnedSubProcesses(affiliation.subProcesses)
             const statusConfig = {
               label: AffiliationGlobalStatusLabels[globalStatus],
               className: globalStatusClassName[globalStatus],
@@ -387,9 +389,16 @@ export function AffiliationsTable({
                   </div>
                 </TableCell>
                 <TableCell>
-                  <Badge variant="outline" className={statusConfig.className}>
-                    {statusConfig.label}
-                  </Badge>
+                  <div className="flex flex-wrap items-center gap-1">
+                    <Badge variant="outline" className={statusConfig.className}>
+                      {statusConfig.label}
+                    </Badge>
+                    {returnedCount > 0 && (
+                      <Badge variant="outline" className="border-red-200 bg-red-50 text-red-700">
+                        {returnedCount} {returnedCount === 1 ? 'devuelto' : 'devueltos'}
+                      </Badge>
+                    )}
+                  </div>
                 </TableCell>
                 <TableCell>
                   {affiliation.startDate

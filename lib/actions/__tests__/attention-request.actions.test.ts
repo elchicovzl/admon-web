@@ -9,6 +9,9 @@ const m = vi.hoisted(() => ({
   findMany: vi.fn(),
   count: vi.fn(),
   updateMany: vi.fn(),
+  eventFindMany: vi.fn(),
+  eventCount: vi.fn(),
+  eventUpdateMany: vi.fn(),
   revalidatePath: vi.fn(),
 }))
 
@@ -22,6 +25,11 @@ vi.mock('@/lib/db/prisma', () => ({
       findMany: m.findMany,
       count: m.count,
       updateMany: m.updateMany,
+    },
+    processEventNotification: {
+      findMany: m.eventFindMany,
+      count: m.eventCount,
+      updateMany: m.eventUpdateMany,
     },
   },
 }))
@@ -64,6 +72,9 @@ beforeEach(() => {
   m.findMany.mockResolvedValue([])
   m.count.mockResolvedValue(0)
   m.updateMany.mockResolvedValue({ count: 1 })
+  m.eventFindMany.mockResolvedValue([])
+  m.eventCount.mockResolvedValue(0)
+  m.eventUpdateMany.mockResolvedValue({ count: 0 })
 })
 
 const everyAction: Array<[string, () => Promise<{ success: boolean; error?: string }>]> = [
@@ -83,6 +94,8 @@ describe.each(everyAction)('%s: authorization (S2)', (_name, run) => {
     expect(m.create).not.toHaveBeenCalled()
     expect(m.findMany).not.toHaveBeenCalled()
     expect(m.updateMany).not.toHaveBeenCalled()
+    expect(m.eventFindMany).not.toHaveBeenCalled()
+    expect(m.eventUpdateMany).not.toHaveBeenCalled()
   })
 
   it('rejects an inactive user (checked in the DB, not the token)', async () => {
@@ -289,6 +302,83 @@ describe('getAttentionFeed (S3, S4, S5)', () => {
           },
         ],
       },
+    })
+  })
+})
+
+describe('getAttentionFeed: returned sub-process alerts (subprocess-returned-alerts S3)', () => {
+  it('adds my "Devuelto" notifications with actor, reason and link, and counts the unread ones', async () => {
+    m.eventFindMany.mockResolvedValueOnce([
+      {
+        id: 'ev-1',
+        readAt: null,
+        reason: 'Falta la cédula',
+        createdAt: new Date('2026-12-16T10:00:00Z'),
+        actor: { name: 'Laura', email: 'laura@x.co' },
+        subProcess: subProcessRef,
+      },
+      {
+        id: 'ev-2',
+        readAt: new Date(),
+        reason: null,
+        createdAt: new Date('2026-12-15T10:00:00Z'),
+        actor: null,
+        subProcess: subProcessRef,
+      },
+    ])
+    m.eventCount.mockResolvedValueOnce(1)
+
+    const result = await getAttentionFeed()
+
+    expect(m.eventFindMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { userId: 'me' }, orderBy: { createdAt: 'desc' }, take: 20 })
+    )
+    expect(m.eventCount).toHaveBeenCalledWith({ where: { userId: 'me', readAt: null } })
+    expect(result).toEqual({
+      success: true,
+      data: {
+        unreadCount: 1,
+        items: [
+          {
+            id: 'ev-1',
+            kind: 'RETURNED',
+            read: false,
+            eventAt: new Date('2026-12-16T10:00:00Z'),
+            counterpartName: 'Laura',
+            subProcessLabel: 'ARL · Juan Pérez',
+            link: SUB_URL,
+            message: 'Falta la cédula',
+            reply: null,
+            canReply: false,
+          },
+          {
+            id: 'ev-2',
+            kind: 'RETURNED',
+            read: true,
+            eventAt: new Date('2026-12-15T10:00:00Z'),
+            counterpartName: 'Un usuario',
+            subProcessLabel: 'ARL · Juan Pérez',
+            link: SUB_URL,
+            message: '',
+            reply: null,
+            canReply: false,
+          },
+        ],
+      },
+    })
+  })
+
+  it('marks my returned notification as read with the same actions', async () => {
+    await expect(markAttentionRead({ id: REQ })).resolves.toEqual({ success: true })
+    expect(m.eventUpdateMany).toHaveBeenCalledWith({
+      where: { id: REQ, userId: 'me', readAt: null },
+      data: { readAt: expect.any(Date) },
+    })
+
+    await expect(markAllAttentionRead()).resolves.toEqual({ success: true })
+    expect(m.eventUpdateMany).toHaveBeenCalledWith({
+      where: { userId: 'me', readAt: null },
+      data: { readAt: expect.any(Date) },
     })
   })
 })
