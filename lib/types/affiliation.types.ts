@@ -520,6 +520,29 @@ export function getAffiliationGlobalStatus(
   return 'not_started'
 }
 
+/** Number of sub-processes marked RETURNED (Devuelto). */
+export function countReturnedSubProcesses(
+  subProcesses: { status: AffiliationSubProcessStatus }[] | null | undefined
+): number {
+  return (subProcesses || []).filter((sp) => sp.status === AffiliationSubProcessStatus.RETURNED).length
+}
+
+// Status filter of the affiliations list: the global statuses plus "returned" (at least one sub-process RETURNED)
+export type AffiliationStatusFilter = AffiliationGlobalStatus | 'returned'
+
+export const AffiliationStatusFilterLabels: Record<AffiliationStatusFilter, string> = {
+  ...AffiliationGlobalStatusLabels,
+  returned: 'Con devoluciones',
+}
+
+export function matchesAffiliationStatusFilter(
+  subProcesses: { status: AffiliationSubProcessStatus }[] | null | undefined,
+  filter: AffiliationStatusFilter
+): boolean {
+  if (filter === 'returned') return countReturnedSubProcesses(subProcesses) > 0
+  return getAffiliationGlobalStatus(subProcesses) === filter
+}
+
 export const AffiliationProcessTypeLabels: Record<AffiliationProcessType, string> = {
   DEPENDIENTE: '(01) Dependiente',
   INDEPENDIENTE: '(3) Independiente',
