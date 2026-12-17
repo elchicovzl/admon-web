@@ -50,7 +50,7 @@ export default function PrivacyPage() {
           </h1>
 
           <p className="text-gray-600 mb-8">
-            Última actualización: 20 de octubre de 2026
+            Última actualización: 16 de diciembre de 2026
           </p>
 
           <div className="prose prose-gray max-w-none">
@@ -59,7 +59,8 @@ export default function PrivacyPage() {
                 1. Información General
               </h2>
               <p className="text-gray-700 mb-4">
-                <strong>ADMINISTRACIÓN SEGURA</strong>, con domicilio en Cra 43 A # 34 - 95, Centro Comercial Almacentro,
+                <strong>ADMINISTRACION SEGURA S.A.S</strong> (sigla ADMON SEGURA S.A.S.), identificada con
+                NIT 901344860-2, con domicilio en Cra 43 A # 34 - 95, Centro Comercial Almacentro,
                 Local 320, Medellín, Antioquia, Colombia, es responsable del tratamiento de los datos
                 personales que usted nos proporciona, los cuales serán protegidos conforme a la Ley 1581
                 de 2012 (Ley de Protección de Datos Personales) y demás normativa aplicable en Colombia.
@@ -115,6 +116,11 @@ export default function PrivacyPage() {
                 <li><strong>Entidades gubernamentales:</strong> UGPP, Ministerio de Salud, Ministerio del Trabajo cuando sea requerido.</li>
                 <li><strong>Compañías de seguros:</strong> Para la gestión de pólizas y reclamaciones.</li>
                 <li><strong>Entidades financieras:</strong> Para el procesamiento de pagos.</li>
+                <li>
+                  <strong>Proveedores de tecnología:</strong> almacenamiento de archivos en la nube (Cloudflare) y
+                  alojamiento de nuestros servidores. Actúan como encargados del tratamiento y solo procesan los
+                  datos para prestarnos el servicio.
+                </li>
               </ul>
               <p className="text-gray-700 mb-4">
                 No vendemos, alquilamos ni compartimos su información personal con terceros para fines
@@ -164,7 +170,7 @@ export default function PrivacyPage() {
               </p>
             </section>
 
-            <section className="mb-8">
+            <section id="derechos" className="mb-8">
               <h2 className="text-2xl font-semibold text-gray-900 mb-4">
                 6. Derechos del Titular de los Datos
               </h2>
@@ -198,9 +204,24 @@ export default function PrivacyPage() {
               </ul>
             </section>
 
+            <section id="solicitudes-autoridades" className="mb-8">
+              <h2 className="text-2xl font-semibold text-gray-900 mb-4">
+                8. Solicitudes de Autoridades
+              </h2>
+              <p className="text-gray-700 mb-4">
+                Solo entregamos datos personales a una autoridad pública cuando la solicitud se hace en
+                ejercicio de sus funciones legales o por orden judicial, conforme a la Ley 1581 de 2012.
+                Ante cualquier solicitud:
+              </p>
+              <ul className="list-disc pl-6 text-gray-700 mb-4 space-y-2">
+                <li>Verificamos su legalidad y la competencia de la autoridad que la realiza antes de responder.</li>
+                <li>Entregamos únicamente la información mínima necesaria para atender lo solicitado.</li>
+              </ul>
+            </section>
+
             <section className="mb-8">
               <h2 className="text-2xl font-semibold text-gray-900 mb-4">
-                8. Cookies y Tecnologías Similares
+                9. Cookies y Tecnologías Similares
               </h2>
               <p className="text-gray-700 mb-4">
                 Nuestro sitio web puede utilizar cookies y tecnologías similares para mejorar su
@@ -219,7 +240,7 @@ export default function PrivacyPage() {
 
             <section className="mb-8">
               <h2 className="text-2xl font-semibold text-gray-900 mb-4">
-                9. Conservación de Datos
+                10. Conservación de Datos
               </h2>
               <p className="text-gray-700 mb-4">
                 Conservaremos sus datos personales durante el tiempo necesario para cumplir con las
@@ -231,7 +252,7 @@ export default function PrivacyPage() {
 
             <section className="mb-8">
               <h2 className="text-2xl font-semibold text-gray-900 mb-4">
-                10. Cambios a esta Política
+                11. Cambios a esta Política
               </h2>
               <p className="text-gray-700 mb-4">
                 Nos reservamos el derecho de modificar esta Política de Privacidad en cualquier
@@ -242,7 +263,7 @@ export default function PrivacyPage() {
 
             <section className="mb-8">
               <h2 className="text-2xl font-semibold text-gray-900 mb-4">
-                11. Contacto
+                12. Contacto
               </h2>
               <p className="text-gray-700 mb-4">
                 Para ejercer sus derechos o resolver cualquier duda sobre el tratamiento de sus
