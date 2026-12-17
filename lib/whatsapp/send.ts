@@ -264,7 +264,7 @@ export async function sendOutboundMessage(data: SendJobData, context: SendContex
           contextWamid: true,
           sendAttemptedAt: true,
           media: { select: { status: true, s3Key: true, mimeType: true, fileName: true } },
-          conversation: { select: { stateVersion: true, lastInboundAt: true, contact: { select: { waId: true } } } },
+          conversation: { select: { stateVersion: true, lastInboundAt: true, contact: { select: { waId: true, userId: true } } } },
         },
       })
       if (!message || message.direction !== "OUT") return { kind: "skipped" }
@@ -343,7 +343,8 @@ export async function sendOutboundMessage(data: SendJobData, context: SendContex
       })
       if (claimed.count === 0) return { kind: "skipped" }
 
-      const to = conversation.contact.waId
+      // Phone, else the business-scoped user id of a username customer (sent as `recipient`).
+      const to = conversation.contact.waId ?? conversation.contact.userId ?? ""
       try {
         let wamid: string
         if (file) {

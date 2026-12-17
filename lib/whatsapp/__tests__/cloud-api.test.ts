@@ -80,6 +80,28 @@ describe("sendText", () => {
   })
 })
 
+describe("recipient addressing (username contacts, S3)", () => {
+  it("sends to a business-scoped user id with `recipient` and no `to`", async () => {
+    fetchMock.mockResolvedValue(json({ messages: [{ id: "wamid.OUT9" }] }))
+
+    await sendText("CO.17170412345", "Hola")
+
+    const body = JSON.parse(lastCall().init.body as string)
+    expect(body.recipient).toBe("CO.17170412345")
+    expect(body).not.toHaveProperty("to")
+  })
+
+  it("keeps `to` for a phone number", async () => {
+    fetchMock.mockResolvedValue(json({ messages: [{ id: "wamid.OUT10" }] }))
+
+    await sendTemplate("573001234567", { name: "t", language: "es", params: [] })
+
+    const body = JSON.parse(lastCall().init.body as string)
+    expect(body.to).toBe("573001234567")
+    expect(body).not.toHaveProperty("recipient")
+  })
+})
+
 describe("sendTemplate", () => {
   it("builds the template payload with language and positional body params", async () => {
     fetchMock.mockResolvedValue(json({ messages: [{ id: "wamid.T1" }] }))

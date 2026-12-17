@@ -61,12 +61,71 @@ export async function upsertAndMatchContact(input: {
 }
 
 /**
+ * Finds or creates the contact of a WhatsApp event that may carry a phone, a business-scoped user
+ * id (customers with a WhatsApp username, whose phone Meta hides) or both (S2):
+ * - with a phone: an existing user-id-only contact adopts it (one contact, not two), otherwise the
+ *   phone contact is upserted as always and the user id is stored on it when free;
+ * - with only a user id: upsert by user id; Client matching runs only if the phone is already
+ *   known (contact sync), never on the user id.
+ * Two different contacts are never merged here; the phone contact wins (logged).
+ */
+export async function resolveContact(input: {
+  waId?: string | null
+  userId?: string | null
+  profileName?: string | null
+  username?: string | null
+  seenAt: Date
+}): Promise<WhatsAppContact> {
+  const waId = input.waId ? normalizeWaId(input.waId) : null
+  const userId = input.userId?.trim() || null
+  const profileName = input.profileName?.trim() || undefined
+  const username = input.username?.trim() || undefined
+  const names = { ...(profileName ? { profileName } : {}), ...(username ? { username } : {}) }
+
+  if (waId) {
+    if (userId) {
+      const byUser = await prisma.whatsAppContact.findUnique({ where: { userId } })
+      if (byUser && !byUser.waId) {
+        const byPhone = await prisma.whatsAppContact.findUnique({ where: { waId } })
+        if (!byPhone) {
+          const adopted = await prisma.whatsAppContact.update({
+            where: { id: byUser.id },
+            data: { waId, ...names, lastSeenAt: input.seenAt },
+          })
+          return applyClientMatch(adopted)
+        }
+        console.warn("[whatsapp] phone and user id belong to two contacts; using the phone contact")
+      }
+    }
+
+    const contact = await upsertAndMatchContact({ waId, profileName, seenAt: input.seenAt })
+    if (!userId || contact.userId) return contact
+    try {
+      return await prisma.whatsAppContact.update({ where: { id: contact.id }, data: { userId } })
+    } catch (error) {
+      if (!isUniqueViolation(error)) throw error
+      console.warn("[whatsapp] user id already belongs to another contact; kept on that contact")
+      return contact
+    }
+  }
+
+  if (!userId) throw new Error("WhatsApp event has neither phone nor user id")
+  const contact = await prisma.whatsAppContact.upsert({
+    where: { userId },
+    create: { userId, profileName: profileName ?? null, username: username ?? null, lastSeenAt: input.seenAt },
+    update: { ...names, lastSeenAt: input.seenAt },
+  })
+  return applyClientMatch(contact)
+}
+
+/**
  * Resolves the Client link of a stored contact (shared by every path that creates contacts):
  * a manual link/unlink (`matchLocked`) or an existing link is never touched; exactly one Client
  * links it (MATCHED); several flag it AMBIGUOUS; none leave it UNMATCHED.
  */
 export async function applyClientMatch(contact: WhatsAppContact): Promise<WhatsAppContact> {
-  if (contact.matchLocked || contact.clientId) return contact
+  // A username contact without phone cannot be matched: Clients are found by phone.
+  if (contact.matchLocked || contact.clientId || !contact.waId) return contact
 
   const match = await matchClient(contact.waId)
   if (match.status === "MATCHED") {
@@ -88,6 +147,12 @@ export type EnsureLeadResult =
   | { lead: Lead; created: boolean }
   /** The lead was removed on purpose (`removeLead`); nothing is recreated. */
   | { lead: null; created: false; suppressed: true }
+
+/** Leads carry a phone; a username contact without phone never gets one (callers check first). */
+function requirePhone(waId: string | null): string {
+  if (!waId) throw new Error("Lead requires a phone number")
+  return waId
+}
 
 type LeadContact = Pick<WhatsAppContact, "id" | "waId" | "profileName"> & { leadSuppressed?: boolean }
 
@@ -117,7 +182,7 @@ async function createLeadOnce(
         contactId: contact.id,
         source: "WHATSAPP",
         status: "NEW",
-        phoneE164: waIdToE164(contact.waId),
+        phoneE164: waIdToE164(requirePhone(contact.waId)),
         displayName: contact.profileName ?? null,
         conversationId: conversationId ?? null,
       },
@@ -259,6 +324,7 @@ export async function autoLinkContactsForClient(clientId: string): Promise<AutoL
     })
 
     for (const contact of contacts) {
+      if (!contact.waId) continue
       try {
         const match = await matchClient(contact.waId)
         if (match.status === "MATCHED" && match.clientId === clientId) {

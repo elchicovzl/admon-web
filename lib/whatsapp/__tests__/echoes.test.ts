@@ -29,7 +29,7 @@ vi.mock("@/lib/db/prisma", () => ({
   },
 }))
 vi.mock("@/lib/queue/boss", () => ({ getBoss: async () => ({ send: m.bossSend }) }))
-vi.mock("../contacts", () => ({ upsertAndMatchContact: m.upsertAndMatchContact }))
+vi.mock("../contacts", () => ({ upsertAndMatchContact: m.upsertAndMatchContact, resolveContact: m.upsertAndMatchContact }))
 vi.mock("../inbound", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../inbound")>()),
   getOrCreateConversation: m.getOrCreateConversation,
@@ -281,12 +281,26 @@ describe("processEcho: phone-app echoes (WC-8, S-WC-6, S-CH-1)", () => {
 
     await run()
 
-    expect(m.upsertAndMatchContact).toHaveBeenCalledWith({ waId: "573001234567", seenAt: ECHO_AT })
+    expect(m.upsertAndMatchContact).toHaveBeenCalledWith(expect.objectContaining({ waId: "573001234567", seenAt: ECHO_AT }))
     expect(m.getOrCreateConversation).toHaveBeenCalledWith(
       expect.objectContaining({ id: "c2" }),
       ECHO_AT,
       { status: "HUMAN", event: "ECHO_FIRST_CONTACT", actor: "PHONE_APP" }
     )
+  })
+
+  it("resolves the customer by user id when the echo has no phone (username customer, S4)", async () => {
+    const raw = (payload as { item: Record<string, unknown> }).item
+    const { to: _to, ...withoutPhone } = raw
+    void _to
+    const userPayload = { ...(payload as Record<string, unknown>), item: { ...withoutPhone, to_user_id: "CO.17170412345" } }
+    m.upsertAndMatchContact.mockResolvedValue({ id: "u1", waId: null, userId: "CO.17170412345" })
+
+    await processEcho(userPayload, { eventId: "ev1", attempt: 0, now: NOW, receivedAt: NOW })
+
+    expect(m.contactFindUnique).not.toHaveBeenCalled()
+    expect(m.upsertAndMatchContact).toHaveBeenCalledWith({ waId: null, userId: "CO.17170412345", seenAt: ECHO_AT })
+    expect(m.getOrCreateConversation).toHaveBeenCalledWith(expect.objectContaining({ id: "u1" }), ECHO_AT, expect.any(Object))
   })
 
   it("stores without a state change when the conversation is already HUMAN", async () => {

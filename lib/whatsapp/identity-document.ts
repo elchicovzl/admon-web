@@ -74,7 +74,7 @@ export async function applyIdentityDocument(input: {
   if (!contact) return { status: "SKIPPED", reason: "CONTACT_NOT_FOUND" }
   if (contact.clientId) return { status: "SKIPPED", reason: "ALREADY_LINKED" }
 
-  if (contact.matchStatus === "AMBIGUOUS" && !contact.matchLocked) {
+  if (contact.matchStatus === "AMBIGUOUS" && !contact.matchLocked && contact.waId) {
     const ids = await findClientsByWaId(contact.waId, MAX_AMBIGUOUS_CANDIDATES)
     const candidates = ids.length
       ? await prisma.client.findMany({ where: { id: { in: ids } }, select: { id: true, identificationNumber: true } })

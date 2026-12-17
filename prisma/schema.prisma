@@ -1811,7 +1811,11 @@ enum AiTurnOutcome {
 
 model WhatsAppContact {
   id           String             @id @default(cuid())
-  waId         String             @unique
+  // Phone (digits). Null for a customer with a WhatsApp username whose phone Meta hides.
+  waId         String?            @unique
+  // Business-scoped user id ("CO.1234…"): always sent by Meta; the only id when the phone is hidden.
+  userId       String?            @unique
+  username     String?
   profileName  String?
   // Name saved on the business phone (Coexistence contact sync). Shown before profileName.
   phoneBookName String?

@@ -62,6 +62,7 @@ import {
   conversationMarkers,
   olderThanCursor,
   resolveDisplayName,
+  contactHandle,
   sortConversations,
 } from '@/lib/whatsapp/inbox'
 import { buildConversationSearchSql } from '@/lib/whatsapp/search'
@@ -167,6 +168,7 @@ const conversationSelect = {
   contact: {
     select: {
       waId: true,
+      username: true,
       profileName: true,
       phoneBookName: true,
       matchStatus: true,
@@ -187,8 +189,9 @@ function toSummary(row: ConversationRow): ConversationSummary {
       phoneBookName: contact.phoneBookName,
       profileName: contact.profileName,
       waId: contact.waId,
+      username: contact.username,
     }),
-    phone: `+${contact.waId}`,
+    phone: contactHandle(contact),
     clientId: contact.client?.id ?? null,
     status: row.status,
     aiPaused: row.aiPaused,
@@ -733,14 +736,14 @@ export async function getClientConversations(
         lastMessagePreview: true,
         lastMessageAt: true,
         takenOverBy: { select: { name: true } },
-        contact: { select: { waId: true, profileName: true } },
+        contact: { select: { waId: true, username: true, profileName: true } },
       },
     })
     return {
       success: true,
       data: rows.map((row) => ({
         id: row.id,
-        phone: `+${row.contact.waId}`,
+        phone: contactHandle(row.contact),
         profileName: row.contact.profileName,
         status: row.status,
         aiPaused: row.aiPaused,

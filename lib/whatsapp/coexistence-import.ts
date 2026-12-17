@@ -1,10 +1,10 @@
 import type { MessageStatus, WhatsAppContact } from "@prisma/client"
 import prisma from "@/lib/db/prisma"
 import { normalizeWaId } from "@/lib/utils/phone"
-import { applyClientMatch, upsertAndMatchContact } from "./contacts"
+import { applyClientMatch, resolveContact } from "./contacts"
 import { getOrCreateConversation, messagePreview, parseInboundMessage } from "./inbound"
 import { statusRank } from "./statuses"
-import { asRecord } from "./utils"
+import { asRecord, isUniqueViolation } from "./utils"
 
 /**
  * Coexistence sync webhooks (WhatsApp Business app number connected to the Cloud API).
@@ -36,16 +36,22 @@ function arrayOf(value: unknown): unknown[] {
   return Array.isArray(value) ? value : []
 }
 
-async function contactFor(waId: string, seenAt: Date): Promise<WhatsAppContact> {
+async function contactFor(waId: string | null, userId: string | null, seenAt: Date): Promise<WhatsAppContact> {
   // An existing contact is left as is: history must not rewind `lastSeenAt` or its Client link.
-  const existing = await prisma.whatsAppContact.findUnique({ where: { waId } })
-  return existing ?? upsertAndMatchContact({ waId, seenAt })
+  const existing = waId
+    ? await prisma.whatsAppContact.findUnique({ where: { waId } })
+    : userId
+      ? await prisma.whatsAppContact.findUnique({ where: { userId } })
+      : null
+  return existing ?? resolveContact({ waId, userId, seenAt })
 }
 
 async function importThread(thread: Record<string, unknown>, businessWaId: string | null, receivedAt: Date): Promise<void> {
   const context = asRecord(thread.context)
   const waId = normalizeWaId(asString(context?.wa_id) ?? asString(thread.id))
-  if (!waId) return
+  // A customer with a WhatsApp username may come without phone, identified by its user id (S5).
+  const userId = asString(context?.user_id)
+  if (!waId && !userId) return
 
   const messages = arrayOf(thread.messages)
     .map((raw) => ({ raw: asRecord(raw), parsed: parseInboundMessage(raw, receivedAt) }))
@@ -56,7 +62,7 @@ async function importThread(thread: Record<string, unknown>, businessWaId: strin
   const oldest = messages[0].parsed
   const newest = messages[messages.length - 1].parsed
 
-  const contact = await contactFor(waId, newest.timestamp)
+  const contact = await contactFor(waId, userId, newest.timestamp)
   const conversation = await getOrCreateConversation(contact, oldest.timestamp, {
     status: "HUMAN",
     event: "HISTORY_IMPORT",
@@ -64,8 +70,12 @@ async function importThread(thread: Record<string, unknown>, businessWaId: strin
   })
 
   const data = messages.map(({ raw, parsed }) => {
-    const sender = normalizeWaId(parsed.from)
-    const outbound = businessWaId ? sender === businessWaId : sender !== waId
+    const sender = parsed.from ? normalizeWaId(parsed.from) : null
+    const outbound = businessWaId
+      ? sender === businessWaId
+      : waId
+        ? sender !== waId
+        : parsed.fromUserId !== userId
     const status: MessageStatus = outbound
       ? (HISTORY_STATUS[asString(asRecord(raw.history_context)?.status) ?? ""] ?? "SENT")
       : "RECEIVED"
@@ -133,6 +143,45 @@ export async function importHistoryChunk(payload: unknown, receivedAt: Date = ne
   }
 }
 
+/**
+ * One phone-book entry. The user id is kept with the phone (S5): a later message from a username
+ * customer that hides the phone then resolves to this contact and its Client.
+ */
+async function storePhoneBookEntry(waId: string | null, userId: string | null, name: string): Promise<void> {
+  if (!waId) {
+    await prisma.whatsAppContact.upsert({
+      where: { userId: userId as string },
+      create: { userId: userId as string, phoneBookName: name },
+      update: { phoneBookName: name },
+    })
+    return
+  }
+
+  if (userId) {
+    // A username customer who wrote first exists only by user id: give it the phone (one contact).
+    const byUser = await prisma.whatsAppContact.findUnique({ where: { userId } })
+    if (byUser && !byUser.waId && !(await prisma.whatsAppContact.findUnique({ where: { waId } }))) {
+      const adopted = await prisma.whatsAppContact.update({ where: { id: byUser.id }, data: { waId, phoneBookName: name } })
+      await applyClientMatch(adopted)
+      return
+    }
+  }
+
+  let stored = await prisma.whatsAppContact.upsert({
+    where: { waId },
+    create: { waId, phoneBookName: name, ...(userId ? { userId } : {}) },
+    update: { phoneBookName: name },
+  })
+  if (userId && !stored.userId) {
+    try {
+      stored = await prisma.whatsAppContact.update({ where: { id: stored.id }, data: { userId } })
+    } catch (error) {
+      if (!isUniqueViolation(error)) throw error
+    }
+  }
+  await applyClientMatch(stored)
+}
+
 /** Applies one `smb_app_state_sync` webhook: phone-book names of the business contacts (S5). */
 export async function applyContactSync(payload: unknown): Promise<void> {
   const value = asRecord(asRecord(payload)?.value)
@@ -143,20 +192,19 @@ export async function applyContactSync(payload: unknown): Promise<void> {
     if (!item || item.type !== "contact") continue
     const contact = asRecord(item.contact)
     const waId = normalizeWaId(asString(contact?.phone_number))
-    if (!waId) continue
+    const userId = asString(contact?.user_id)
+    if (!waId && !userId) continue
 
     if (item.action === "remove") {
-      await prisma.whatsAppContact.updateMany({ where: { waId }, data: { phoneBookName: null } })
+      await prisma.whatsAppContact.updateMany({
+        where: waId ? { waId } : { userId: userId as string },
+        data: { phoneBookName: null },
+      })
       continue
     }
 
     const name = (asString(contact?.full_name) ?? asString(contact?.first_name))?.trim()
     if (!name) continue
-    const stored = await prisma.whatsAppContact.upsert({
-      where: { waId },
-      create: { waId, phoneBookName: name },
-      update: { phoneBookName: name },
-    })
-    await applyClientMatch(stored)
+    await storePhoneBookEntry(waId, userId, name)
   }
 }
