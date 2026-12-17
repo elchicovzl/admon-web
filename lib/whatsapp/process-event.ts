@@ -1,4 +1,4 @@
-import { applyContactSync, importHistoryChunk } from "./coexistence-import"
+import { applyContactSync, importHistoryChunk, importHistoryItem } from "./coexistence-import"
 import { processEcho } from "./echoes"
 import { processInboundMessage } from "./inbound"
 import type { ProcessOutcome, StoredWebhookEvent } from "./event-worker"
@@ -42,6 +42,10 @@ export async function processWebhookEvent(
   event: StoredWebhookEvent,
   receivedAt: Date = new Date()
 ): Promise<ProcessOutcome> {
+  // Coexistence history media arrive as messages/echoes under field `history`: past, never live.
+  if ((event.kind === "MESSAGE" || event.kind === "ECHO") && asRecord(event.payload)?.field === "history") {
+    return importHistoryItem(event.payload, event.kind, receivedAt)
+  }
   switch (event.kind) {
     case "MESSAGE":
       return processInboundMessage(event.payload, receivedAt)
