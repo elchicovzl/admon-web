@@ -36,6 +36,7 @@ vi.mock("@/lib/db/prisma", () => ({
 vi.mock("@/lib/queue/boss", () => ({ getBoss: m.getBoss }))
 vi.mock("../contacts", () => ({
   upsertAndMatchContact: m.upsertAndMatchContact,
+  resolveContact: m.upsertAndMatchContact,
   ensureLead: m.ensureLead,
 }))
 
@@ -216,11 +217,9 @@ describe("processInboundMessage", () => {
 
     await processInboundMessage(payloadOf(fixtures.text), RECEIVED)
 
-    expect(m.upsertAndMatchContact).toHaveBeenCalledWith({
-      waId: "573001234567",
-      profileName: "Test User",
-      seenAt: new Date(1760000000 * 1000),
-    })
+    expect(m.upsertAndMatchContact).toHaveBeenCalledWith(
+      expect.objectContaining({ waId: "573001234567", profileName: "Test User", seenAt: new Date(1760000000 * 1000) })
+    )
     const created = m.convCreate.mock.calls[0][0].data
     expect(created).toMatchObject({ contactId: "c1", status: "HUMAN" })
     expect(created.events.create).toMatchObject({ toStatus: "HUMAN", event: "INBOUND_FIRST_CONTACT", actor: "CLIENT" })
@@ -481,6 +480,40 @@ describe("processInboundMessage", () => {
 
     await expect(processInboundMessage(payloadOf(fixtures.text), RECEIVED)).resolves.toBeUndefined()
     expect(m.tx.whatsAppMessage.create).toHaveBeenCalledTimes(1)
+  })
+
+  it("stores a message from a username customer whose phone Meta hides (S1)", async () => {
+    const payload = {
+      field: "messages",
+      contacts: [{ profile: { name: "Miguel", username: "miguelv" }, user_id: "CO.17170412345" }],
+      item: { id: "wamid.U1", from_user_id: "CO.17170412345", timestamp: "1760000000", type: "text", text: { body: "hola probando" } },
+    }
+    m.upsertAndMatchContact.mockResolvedValue({ ...contact, waId: null, userId: "CO.17170412345" })
+
+    await processInboundMessage(payload, RECEIVED)
+
+    expect(m.upsertAndMatchContact).toHaveBeenCalledWith({
+      waId: null,
+      userId: "CO.17170412345",
+      profileName: "Miguel",
+      username: "miguelv",
+      seenAt: new Date(1760000000 * 1000),
+    })
+    expect(m.tx.whatsAppMessage.create.mock.calls[0][0].data).toMatchObject({ wamid: "wamid.U1", direction: "IN", text: "hola probando" })
+    // No phone: no lead (leads need a phone number).
+    expect(m.ensureLead).not.toHaveBeenCalled()
+  })
+
+  it("passes the user id along with the phone when Meta sends both", async () => {
+    const payload = {
+      field: "messages",
+      contacts: [{ wa_id: "573001234567", profile: { name: "Test User" }, user_id: "CO.99" }],
+      item: { id: "wamid.U2", from: "573001234567", from_user_id: "CO.99", timestamp: "1760000000", type: "text", text: { body: "x" } },
+    }
+
+    await processInboundMessage(payload, RECEIVED)
+
+    expect(m.upsertAndMatchContact).toHaveBeenCalledWith(expect.objectContaining({ waId: "573001234567", userId: "CO.99", profileName: "Test User" }))
   })
 
   it("skips items without id or sender instead of throwing", async () => {

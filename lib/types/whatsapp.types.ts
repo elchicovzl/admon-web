@@ -16,7 +16,7 @@ export interface ConversationSummary {
   id: string
   /** Client name, else WhatsApp profile name, else the phone. */
   displayName: string
-  /** `+<waId>`. Staff-only UI; never logged. */
+  /** `+<waId>`, or `@username` when Meta hides the phone (S6). Staff-only UI; never logged. */
   phone: string
   clientId: string | null
   status: ConversationStatus

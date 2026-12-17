@@ -17,6 +17,7 @@ import {
   olderThanCursor,
   parseConversationParam,
   resolveDisplayName,
+  contactHandle,
   senderLabel,
   sortConversations,
   threadCursorOf,
@@ -270,5 +271,20 @@ describe("resolveDisplayName", () => {
     expect(resolveDisplayName({ ...base, phoneBookName: "Juancho", profileName: "JP" })).toBe("Juancho")
     expect(resolveDisplayName({ ...base, phoneBookName: "  ", profileName: "JP" })).toBe("JP")
     expect(resolveDisplayName(base)).toBe("+573001112233")
+  })
+})
+
+describe("username contacts without phone (S6)", () => {
+  it("falls back to @username, then a generic label, never a fake phone", () => {
+    const base = { clientName: null, phoneBookName: null, profileName: null }
+    expect(resolveDisplayName({ ...base, waId: null, username: "miguelv" })).toBe("@miguelv")
+    expect(resolveDisplayName({ ...base, waId: null, username: null })).toBe("Usuario de WhatsApp")
+    expect(resolveDisplayName({ ...base, profileName: "Miguel", waId: null, username: "miguelv" })).toBe("Miguel")
+  })
+
+  it("contactHandle shows the phone, else @username, else that the number is hidden", () => {
+    expect(contactHandle({ waId: "573001112233", username: "x" })).toBe("+573001112233")
+    expect(contactHandle({ waId: null, username: "miguelv" })).toBe("@miguelv")
+    expect(contactHandle({ waId: null, username: null })).toBe("Número oculto")
   })
 })

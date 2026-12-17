@@ -120,14 +120,27 @@ export const MARKER_LABEL: Record<ConversationMarker, string> = {
   AMBIGUOUS: 'Ambiguo',
 }
 
-/** Client name, else the name saved on the business phone (Coexistence), else the WhatsApp profile name, else the phone (WI-3). */
+/**
+ * Client name, else the name saved on the business phone (Coexistence), else the WhatsApp profile
+ * name, else the contact handle (WI-3). A username customer may have no phone at all (S6).
+ */
 export function resolveDisplayName(input: {
   clientName: string | null
   phoneBookName?: string | null
   profileName: string | null
-  waId: string
+  waId: string | null
+  username?: string | null
 }): string {
-  return input.clientName?.trim() || input.phoneBookName?.trim() || input.profileName?.trim() || `+${input.waId}`
+  const named = input.clientName?.trim() || input.phoneBookName?.trim() || input.profileName?.trim()
+  if (named) return named
+  if (input.waId) return `+${input.waId}`
+  return input.username?.trim() ? `@${input.username.trim()}` : "Usuario de WhatsApp"
+}
+
+/** The phone (`+57…`), else `@username` for a customer whose phone Meta hides (S6). */
+export function contactHandle(input: { waId: string | null; username?: string | null }): string {
+  if (input.waId) return `+${input.waId}`
+  return input.username?.trim() ? `@${input.username.trim()}` : "Número oculto"
 }
 
 /** "lun 8:00": weekday and 24 h time in Bogota, whatever the server or browser zone. */

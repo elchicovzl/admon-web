@@ -264,7 +264,7 @@ export async function sendOutboundMessage(data: SendJobData, context: SendContex
           contextWamid: true,
           sendAttemptedAt: true,
           media: { select: { status: true, s3Key: true, mimeType: true, fileName: true } },
-          conversation: { select: { stateVersion: true, lastInboundAt: true, contact: { select: { waId: true } } } },
+          conversation: { select: { stateVersion: true, lastInboundAt: true, contact: { select: { waId: true, userId: true } } } },
         },
       })
       if (!message || message.direction !== "OUT") return { kind: "skipped" }
@@ -290,6 +290,13 @@ export async function sendOutboundMessage(data: SendJobData, context: SendContex
       // Version re-check: the sender decided under a conversation state that has since changed (CH-4, CH-5).
       if (data.expectedStateVersion !== undefined && conversation.stateVersion !== data.expectedStateVersion) {
         await markFailed(tx, message.id, SendErrorCode.STALE_STATE, "Cancelado: la conversación cambió de estado antes del envío.")
+        return { kind: "failed" }
+      }
+
+      // Phone, else the business-scoped user id of a username customer (sent as `recipient`).
+      const to = conversation.contact.waId ?? conversation.contact.userId
+      if (!to) {
+        await markFailed(tx, message.id, SendErrorCode.NO_RECIPIENT, "El contacto no tiene teléfono ni usuario de WhatsApp.")
         return { kind: "failed" }
       }
 
@@ -343,7 +350,6 @@ export async function sendOutboundMessage(data: SendJobData, context: SendContex
       })
       if (claimed.count === 0) return { kind: "skipped" }
 
-      const to = conversation.contact.waId
       try {
         let wamid: string
         if (file) {

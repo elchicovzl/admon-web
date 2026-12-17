@@ -663,6 +663,16 @@ El número que la empresa usa en la app WhatsApp Business se conecta a la Cloud 
 
 **Código**: `lib/whatsapp/coexistence-onboarding.ts` (canje, suscripción, sincronizaciones; el token del negocio nunca se guarda), `lib/actions/whatsapp-coexistence.actions.ts` (SUPER_ADMIN), `lib/whatsapp/embedded-signup-message.ts` (mensajes del popup; solo se aceptan de `https://*.facebook.com`), `components/dashboard/settings/whatsapp-coexistence-card.tsx`.
 
+### Clientes con nombre de usuario de WhatsApp (teléfono oculto)
+
+Si el cliente activó el nombre de usuario de WhatsApp, Meta puede mandar sus mensajes **sin teléfono** (`from` ausente) y solo con un ID de usuario de la empresa (`from_user_id`, formato `CO.1234…`, único por portafolio y cliente; cambia si el cliente cambia de número). Meta incluye el teléfono si hubo interacción en los últimos 30 días o si está en la agenda.
+
+- **Contacto** (`WhatsAppContact`): `waId` (teléfono, ahora opcional), `userId` (único) y `username`. `resolveContact` (`lib/whatsapp/contacts.ts`) busca por teléfono y si no por ID; si un contacto que solo tenía ID recibe el teléfono, lo adopta (un solo contacto). Nunca fusiona dos contactos distintos (gana el del teléfono, queda un aviso en el log).
+- **Cliente y lead**: el cruce con Clientes y la creación de leads solo ocurren con teléfono. La sincronización de contactos de Coexistence guarda el ID junto al teléfono, así un mensaje sin teléfono se resuelve al contacto (y Cliente) conocido.
+- **Responder**: si el contacto no tiene teléfono, `cloud-api.ts` envía con `recipient: <userId>` en vez de `to` (`addressee`).
+- **Bandeja**: nombre del cliente → nombre de agenda → nombre de perfil → `@username` → "Usuario de WhatsApp"; el "teléfono" muestra `@username` o "Número oculto".
+- **Reprocesar** eventos guardados (por ejemplo, tras un deploy): poner `processedAt = NULL` y `attempts = 0` en `whatsapp_webhook_events`; el sweeper (cada minuto) los vuelve a encolar. Todo es idempotente por `wamid`.
+
 ### Notificaciones de WhatsApp (solo en la app, sin email)
 
 - `lib/notifications/notify.ts` implementa `NotifyPort` y se registra en `registerWhatsAppWorkers`

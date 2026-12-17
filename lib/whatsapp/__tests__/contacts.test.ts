@@ -265,6 +265,7 @@ describe("recoverMissingLeads", () => {
       expect.objectContaining({
         where: {
           matchStatus: "UNMATCHED",
+          waId: { not: null },
           leadSuppressed: false,
           lead: null, // a DISCARDED lead still has its row, so it is never "missing"
           conversation: { isNot: null },

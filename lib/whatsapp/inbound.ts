@@ -4,14 +4,17 @@ import { getBoss } from "@/lib/queue/boss"
 import { QUEUES } from "@/lib/queue/queues"
 import { getNotifyPort } from "@/lib/notifications/port"
 import { scheduleAiTurnFor } from "./ai-turn-port"
-import { ensureLead, upsertAndMatchContact } from "./contacts"
+import { ensureLead, resolveContact } from "./contacts"
 import { transition } from "./state-machine"
 import { applyTransition, isAiGloballyEnabled } from "./transitions"
 import { asRecord, isUniqueViolation, parseTimestamp } from "./utils"
 
 export interface ParsedInboundMessage {
   wamid: string
-  from: string
+  /** Sender phone. Null when the customer has a WhatsApp username and Meta hides the phone. */
+  from: string | null
+  /** Business-scoped user id ("CO.1234…"); Meta sends it always, and alone when the phone is hidden. */
+  fromUserId: string | null
   timestamp: Date
   type: MessageType
   text: string | null
@@ -64,7 +67,8 @@ export function parseInboundMessage(item: unknown, receivedAt: Date = new Date()
   const raw = asRecord(item)
   const wamid = asString(raw?.id)
   const from = asString(raw?.from)
-  if (!raw || !wamid || !from) return null
+  const fromUserId = asString(raw?.from_user_id)
+  if (!raw || !wamid || (!from && !fromUserId)) return null
 
   const metaType = asString(raw.type) ?? "unsupported"
   const type = KNOWN_TYPES[metaType] ?? "UNSUPPORTED"
@@ -90,6 +94,7 @@ export function parseInboundMessage(item: unknown, receivedAt: Date = new Date()
   return {
     wamid,
     from,
+    fromUserId,
     timestamp: parseTimestamp(raw.timestamp, receivedAt),
     type,
     text,
@@ -104,11 +109,13 @@ export function messagePreview(message: Pick<ParsedInboundMessage, "type" | "tex
   return PREVIEW_PLACEHOLDER[message.type] ?? ""
 }
 
-function profileNameFor(contacts: unknown, from: string): string | null {
+/** The `contacts[]` entry of the sender, matched by phone or by user id. */
+function senderContact(contacts: unknown, from: string | null, userId: string | null): Record<string, unknown> | null {
   if (!Array.isArray(contacts)) return null
   for (const entry of contacts) {
     const contact = asRecord(entry)
-    if (contact && asString(contact.wa_id) === from) return asString(asRecord(contact.profile)?.name)
+    if (!contact) continue
+    if ((from && asString(contact.wa_id) === from) || (userId && asString(contact.user_id) === userId)) return contact
   }
   return null
 }
@@ -187,9 +194,12 @@ export async function processInboundMessage(payload: unknown, receivedAt: Date =
     return
   }
 
-  const contact = await upsertAndMatchContact({
+  const profile = asRecord(senderContact(context?.contacts, message.from, message.fromUserId)?.profile)
+  const contact = await resolveContact({
     waId: message.from,
-    profileName: profileNameFor(context?.contacts, message.from),
+    userId: message.fromUserId,
+    profileName: asString(profile?.name),
+    username: asString(profile?.username),
     seenAt: message.timestamp,
   })
   const conversation = await getOrCreateConversation(contact, message.timestamp)
@@ -233,7 +243,8 @@ export async function processInboundMessage(payload: unknown, receivedAt: Date =
     }
   }
 
-  if (contact.matchStatus === "UNMATCHED") {
+  // Leads need a phone number: a username customer without phone stays as an inbox contact.
+  if (contact.matchStatus === "UNMATCHED" && contact.waId) {
     try {
       await ensureLead(contact, conversation.id)
     } catch {

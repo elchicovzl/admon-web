@@ -3,7 +3,7 @@ import prisma from "@/lib/db/prisma"
 import { getBoss } from "@/lib/queue/boss"
 import { QUEUES, QUEUE_SEND_DEFAULTS } from "@/lib/queue/queues"
 import { normalizeWaId } from "@/lib/utils/phone"
-import { upsertAndMatchContact } from "./contacts"
+import { resolveContact } from "./contacts"
 import {
   enqueueMediaDownload,
   getOrCreateConversation,
@@ -89,9 +89,12 @@ export async function processEcho(payload: unknown, options: ProcessEchoOptions)
   const context = asRecord(payload)
   const raw = asRecord(context?.item)
   const customerWaId = normalizeWaId(typeof raw?.to === "string" ? raw.to : null)
+  // A customer with a WhatsApp username may come without phone: only its business-scoped user id (S4).
+  const customerUserId =
+    typeof raw?.to_user_id === "string" ? raw.to_user_id : typeof raw?.recipient_user_id === "string" ? raw.recipient_user_id : null
   // The echo's `from` is the business number; parseInboundMessage only needs some sender to accept the item.
-  const echo = parseInboundMessage(raw ? { ...raw, from: raw.from ?? raw.to } : null, receivedAt)
-  if (!echo || !customerWaId) {
+  const echo = parseInboundMessage(raw ? { ...raw, from: raw.from ?? raw.to ?? customerUserId } : null, receivedAt)
+  if (!echo || (!customerWaId && !customerUserId)) {
     console.warn("[whatsapp] echo item has no id or recipient; skipped")
     return "skipped"
   }
@@ -107,8 +110,10 @@ export async function processEcho(payload: unknown, options: ProcessEchoOptions)
   // 2. Resolve the chat. A person may write first from the phone, so the contact and its
   //    conversation can be created here (HUMAN: a human already started it).
   const contact =
-    (await prisma.whatsAppContact.findUnique({ where: { waId: customerWaId } })) ??
-    (await upsertAndMatchContact({ waId: customerWaId, seenAt: echo.timestamp }))
+    (customerWaId
+      ? await prisma.whatsAppContact.findUnique({ where: { waId: customerWaId } })
+      : await prisma.whatsAppContact.findUnique({ where: { userId: customerUserId as string } })) ??
+    (await resolveContact({ waId: customerWaId, userId: customerUserId, seenAt: echo.timestamp }))
   const conversation = await getOrCreateConversation(contact, echo.timestamp, {
     status: "HUMAN",
     event: "ECHO_FIRST_CONTACT",

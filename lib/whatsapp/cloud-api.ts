@@ -147,6 +147,15 @@ interface SendOptions {
   contextWamid?: string | null
 }
 
+/**
+ * Who a message goes to. A phone number (digits) is sent as `to`; a business-scoped user id
+ * (`CO.1234…`, customers with a WhatsApp username and a hidden phone) as `recipient`, with no
+ * `to` (Meta: "set the `recipient` property to the user's BSUID … and omit `to`").
+ */
+export function addressee(to: string): { to: string } | { recipient: string } {
+  return /^\d+$/.test(to) ? { to } : { recipient: to }
+}
+
 function withContext(options?: SendOptions): Record<string, unknown> {
   return options?.contextWamid ? { context: { message_id: options.contextWamid } } : {}
 }
@@ -159,7 +168,7 @@ export async function sendText(to: string, body: string, options?: SendOptions):
     {
       messaging_product: "whatsapp",
       recipient_type: "individual",
-      to,
+      ...addressee(to),
       type: "text",
       text: { body, preview_url: false },
       ...withContext(options),
@@ -185,7 +194,7 @@ export async function sendTemplate(to: string, template: TemplateInput): Promise
     {
       messaging_product: "whatsapp",
       recipient_type: "individual",
-      to,
+      ...addressee(to),
       type: "template",
       template: {
         name: template.name,
@@ -238,7 +247,7 @@ export async function sendMedia(to: string, media: MediaInput, options?: SendOpt
     {
       messaging_product: "whatsapp",
       recipient_type: "individual",
-      to,
+      ...addressee(to),
       type: media.kind,
       [media.kind]: object,
       ...withContext(options),

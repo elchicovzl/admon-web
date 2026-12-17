@@ -1,3 +1,4 @@
+import { Prisma } from "@prisma/client"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 const m = vi.hoisted(() => ({
@@ -8,6 +9,7 @@ const m = vi.hoisted(() => ({
   contactFindUnique: vi.fn(),
   contactUpsert: vi.fn(),
   contactUpdateMany: vi.fn(),
+  contactUpdate: vi.fn(),
   upsertAndMatchContact: vi.fn(),
   getOrCreateConversation: vi.fn(),
 }))
@@ -16,10 +18,10 @@ vi.mock("@/lib/db/prisma", () => ({
   default: {
     whatsAppMessage: { createMany: m.messageCreateMany, aggregate: m.messageAggregate },
     conversation: { updateMany: m.conversationUpdateMany },
-    whatsAppContact: { findUnique: m.contactFindUnique, upsert: m.contactUpsert, updateMany: m.contactUpdateMany },
+    whatsAppContact: { findUnique: m.contactFindUnique, upsert: m.contactUpsert, updateMany: m.contactUpdateMany, update: m.contactUpdate },
   },
 }))
-vi.mock("../contacts", () => ({ upsertAndMatchContact: m.upsertAndMatchContact, applyClientMatch: m.applyClientMatch }))
+vi.mock("../contacts", () => ({ resolveContact: m.upsertAndMatchContact, applyClientMatch: m.applyClientMatch }))
 vi.mock("../inbound", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../inbound")>()),
   getOrCreateConversation: m.getOrCreateConversation,
@@ -66,13 +68,14 @@ beforeEach(() => {
   m.conversationUpdateMany.mockResolvedValue({ count: 1 })
   m.messageAggregate.mockResolvedValue({ _max: { createdAt: INSERTED_AT } })
   m.contactUpsert.mockResolvedValue({ id: "contact-9", clientId: null, matchLocked: false })
+  m.contactUpdate.mockImplementation(async ({ where, data }) => ({ id: where.id, clientId: null, matchLocked: false, ...data }))
 })
 
 describe("importHistoryChunk (S4)", () => {
   it("creates the conversation as HUMAN with a HISTORY_IMPORT audit event from the oldest message", async () => {
     await importHistoryChunk(historyPayload([{ metadata: { phase: 0, chunk_order: 1, progress: 100 }, threads: [thread] }]), RECEIVED)
 
-    expect(m.upsertAndMatchContact).toHaveBeenCalledWith({ waId: CLIENT, seenAt: new Date(1760000120 * 1000) })
+    expect(m.upsertAndMatchContact).toHaveBeenCalledWith({ waId: CLIENT, userId: null, seenAt: new Date(1760000120 * 1000) })
     expect(m.getOrCreateConversation).toHaveBeenCalledWith(contact, new Date(1760000000 * 1000), {
       status: "HUMAN",
       event: "HISTORY_IMPORT",
@@ -182,14 +185,15 @@ describe("importHistoryChunk (S4)", () => {
     expect(rows.map((r: { direction: string }) => r.direction)).toEqual(["IN", "OUT", "IN"])
   })
 
-  it("uses the thread id when context is missing and skips threads without a usable phone", async () => {
+  it("uses the thread id when context is missing and imports a thread identified only by user id", async () => {
     const noContext = { id: CLIENT, messages: thread.messages.slice(0, 1) }
     const noPhone = { context: { user_id: "CO.123" }, messages: thread.messages.slice(0, 1) }
 
     await importHistoryChunk(historyPayload([{ threads: [noContext, noPhone] }]), RECEIVED)
 
-    expect(m.upsertAndMatchContact).toHaveBeenCalledTimes(1)
+    expect(m.upsertAndMatchContact).toHaveBeenCalledTimes(2)
     expect(m.upsertAndMatchContact).toHaveBeenCalledWith(expect.objectContaining({ waId: CLIENT }))
+    expect(m.upsertAndMatchContact).toHaveBeenCalledWith(expect.objectContaining({ waId: null, userId: "CO.123" }))
   })
 
   it("ignores a declined history sync (2593109) and writes nothing", async () => {
@@ -222,7 +226,7 @@ describe("applyContactSync (S5)", () => {
       update: { phoneBookName: "Juan Pérez" },
     })
     // Same Client matching as every other contact (S5: "Client match as usual").
-    expect(m.applyClientMatch).toHaveBeenCalledWith({ id: "contact-9", clientId: null, matchLocked: false })
+    expect(m.applyClientMatch).toHaveBeenCalledWith(expect.objectContaining({ id: "contact-9", userId: "CO.1" }))
   })
 
   it("falls back to the first name and clears the name on remove", async () => {
@@ -237,11 +241,104 @@ describe("applyContactSync (S5)", () => {
     expect(m.contactUpdateMany).toHaveBeenCalledWith({ where: { waId: CLIENT }, data: { phoneBookName: null } })
   })
 
-  it("skips entries that are not contacts or have no usable phone", async () => {
+  it("stores the user id on an existing phone contact (S5)", async () => {
+    m.contactUpsert.mockResolvedValue({ id: "contact-9", waId: CLIENT, userId: null, clientId: null, matchLocked: false })
+    m.contactUpdate.mockResolvedValue({ id: "contact-9", waId: CLIENT, userId: "CO.1" })
+
+    await applyContactSync(
+      syncPayload([{ type: "contact", contact: { full_name: "Juan", phone_number: CLIENT, user_id: "CO.1" }, action: "add" }])
+    )
+
+    expect(m.contactUpdate).toHaveBeenCalledWith({ where: { id: "contact-9" }, data: { userId: "CO.1" } })
+  })
+
+  it("adopts the phone into a contact that only had the user id (username customer wrote first)", async () => {
+    m.contactFindUnique.mockResolvedValueOnce({ id: "u1", waId: null, userId: "CO.1" }).mockResolvedValueOnce(null)
+    m.contactUpdate.mockResolvedValue({ id: "u1", waId: CLIENT, userId: "CO.1", clientId: null, matchLocked: false })
+
+    await applyContactSync(
+      syncPayload([{ type: "contact", contact: { full_name: "Juan", phone_number: CLIENT, user_id: "CO.1" }, action: "add" }])
+    )
+
+    expect(m.contactUpdate).toHaveBeenCalledWith({ where: { id: "u1" }, data: { waId: CLIENT, phoneBookName: "Juan" } })
+    expect(m.contactUpsert).not.toHaveBeenCalled()
+    expect(m.applyClientMatch).toHaveBeenCalledWith(expect.objectContaining({ id: "u1", waId: CLIENT }))
+  })
+
+  it("keeps the phone-book name of a contact that has only a user id", async () => {
+    m.contactUpsert.mockResolvedValue({ id: "u2", waId: null, userId: "CO.2" })
+
+    await applyContactSync(syncPayload([{ type: "contact", contact: { full_name: "Ana", user_id: "CO.2" }, action: "add" }]))
+
+    expect(m.contactUpsert).toHaveBeenCalledWith({
+      where: { userId: "CO.2" },
+      create: { userId: "CO.2", phoneBookName: "Ana" },
+      update: { phoneBookName: "Ana" },
+    })
+  })
+
+  it("treats a customer message without phone as inbound even in a phone thread (R3)", async () => {
+    const payload = historyPayload([
+      {
+        threads: [
+          {
+            id: CLIENT,
+            context: { wa_id: CLIENT, user_id: "CO.5" },
+            messages: [{ from_user_id: "CO.5", id: "wamid.HX1", timestamp: "1760000000", type: "text", text: { body: "hola" } }],
+          },
+        ],
+      },
+    ])
+    delete (payload.value as { metadata?: unknown }).metadata
+
+    await importHistoryChunk(payload, RECEIVED)
+
+    expect(m.messageCreateMany.mock.calls[0][0].data[0].direction).toBe("IN")
+  })
+
+  it("imports a history thread that has only a user id (S5)", async () => {
+    const userThread = {
+      context: { user_id: "CO.7" },
+      messages: [
+        { from_user_id: "CO.7", id: "wamid.HU1", timestamp: "1760000000", type: "text", text: { body: "hola" } },
+        { from: BUSINESS, id: "wamid.HU2", timestamp: "1760000060", type: "text", text: { body: "buenas" } },
+      ],
+    }
+    m.contactFindUnique.mockResolvedValue(null)
+    m.upsertAndMatchContact.mockResolvedValue({ id: "u7", waId: null, userId: "CO.7" })
+
+    await importHistoryChunk(historyPayload([{ threads: [userThread] }]), RECEIVED)
+
+    expect(m.upsertAndMatchContact).toHaveBeenCalledWith({ waId: null, userId: "CO.7", seenAt: new Date(1760000060 * 1000) })
+    const rows = m.messageCreateMany.mock.calls[0][0].data
+    expect(rows.map((r: { direction: string }) => r.direction)).toEqual(["IN", "OUT"])
+  })
+
+  it("never creates a contact with a user id another contact owns: the batch goes on (customer changed number)", async () => {
+    m.contactUpsert
+      .mockResolvedValueOnce({ id: "new-1", waId: "573000000002", userId: null, clientId: null, matchLocked: false })
+      .mockResolvedValueOnce({ id: "new-2", waId: "573000000003", userId: null, clientId: null, matchLocked: false })
+    m.contactUpdate.mockRejectedValueOnce(new Prisma.PrismaClientKnownRequestError("unique", { code: "P2002", clientVersion: "t" }))
+
+    await expect(
+      applyContactSync(
+        syncPayload([
+          { type: "contact", contact: { full_name: "Nuevo número", phone_number: "573000000002", user_id: "CO.X" }, action: "add" },
+          { type: "contact", contact: { full_name: "Otro", phone_number: "573000000003" }, action: "add" },
+        ])
+      )
+    ).resolves.toBeUndefined()
+
+    // Created without the user id; it is attached afterwards only if free.
+    expect(m.contactUpsert.mock.calls[0][0].create).toEqual({ waId: "573000000002", phoneBookName: "Nuevo número" })
+    expect(m.contactUpsert).toHaveBeenCalledTimes(2)
+  })
+
+  it("skips entries that are not contacts or have neither phone nor user id", async () => {
     await applyContactSync(
       syncPayload([
         { type: "label", action: "add" },
-        { type: "contact", contact: { full_name: "Sin número", user_id: "CO.9" }, action: "add" },
+        { type: "contact", contact: { full_name: "Sin datos" }, action: "add" },
       ])
     )
 
