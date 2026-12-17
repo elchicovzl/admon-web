@@ -147,6 +147,8 @@ export type EnsureLeadResult =
   | { lead: Lead; created: boolean }
   /** The lead was removed on purpose (`removeLead`); nothing is recreated. */
   | { lead: null; created: false; suppressed: true }
+  /** A username customer without phone: leads need a phone, so none is created. */
+  | { lead: null; created: false; noPhone: true }
 
 /** Leads carry a phone; a username contact without phone never gets one (callers check first). */
 function requirePhone(waId: string | null): string {
@@ -165,6 +167,7 @@ type LeadContact = Pick<WhatsAppContact, "id" | "waId" | "profileName"> & { lead
  */
 export async function ensureLead(contact: LeadContact, conversationId?: string | null): Promise<EnsureLeadResult> {
   if (contact.leadSuppressed) return { lead: null, created: false, suppressed: true }
+  if (!contact.waId) return { lead: null, created: false, noPhone: true }
   return createLeadOnce(contact, conversationId)
 }
 
@@ -386,6 +389,7 @@ export async function recoverMissingLeads(
   const orphans = await prisma.whatsAppContact.findMany({
     where: {
       matchStatus: "UNMATCHED",
+      waId: { not: null },
       leadSuppressed: false,
       lead: null,
       conversation: { isNot: null },

@@ -6,16 +6,20 @@ const m = vi.hoisted(() => ({
   findUnique: vi.fn(),
   upsert: vi.fn(),
   update: vi.fn(),
+  findMany: vi.fn(),
+  leadFindUnique: vi.fn(),
+  leadCreate: vi.fn(),
 }))
 vi.mock("@/lib/db/prisma", () => ({
   default: {
     $queryRaw: m.queryRaw,
-    whatsAppContact: { findUnique: m.findUnique, upsert: m.upsert, update: m.update },
+    whatsAppContact: { findUnique: m.findUnique, upsert: m.upsert, update: m.update, findMany: m.findMany },
+    lead: { findUnique: m.leadFindUnique, create: m.leadCreate },
   },
 }))
 vi.mock("@/lib/notifications/port", () => ({ getNotifyPort: () => ({ notify: vi.fn() }) }))
 
-import { resolveContact } from "../contacts"
+import { ensureLead, recoverMissingLeads, resolveContact } from "../contacts"
 
 const SEEN = new Date("2026-12-17T23:08:00Z")
 const PHONE = "573001234567"
@@ -95,5 +99,24 @@ describe("resolveContact (username contacts, S2)", () => {
 
   it("rejects an event with neither phone nor user id", async () => {
     await expect(resolveContact({ waId: null, userId: null, seenAt: SEEN })).rejects.toThrow()
+  })
+})
+
+describe("leads need a phone (username contacts)", () => {
+  it("ensureLead skips a contact without phone instead of throwing", async () => {
+    await expect(ensureLead({ id: "u1", waId: null, profileName: "Miguel" })).resolves.toEqual({
+      lead: null,
+      created: false,
+      noPhone: true,
+    })
+    expect(m.leadCreate).not.toHaveBeenCalled()
+  })
+
+  it("lead recovery only looks at contacts with a phone", async () => {
+    m.findMany.mockResolvedValue([])
+
+    await recoverMissingLeads()
+
+    expect(m.findMany.mock.calls[0][0].where).toMatchObject({ waId: { not: null } })
   })
 })

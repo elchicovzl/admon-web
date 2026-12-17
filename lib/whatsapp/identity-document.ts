@@ -34,7 +34,7 @@ export interface IdentityDocument {
 export type IdentityDocumentOutcome =
   | { status: "LINKED"; clientId: string }
   | { status: "LEAD_UPDATED"; leadId: string }
-  | { status: "SKIPPED"; reason: "INVALID_NUMBER" | "CONTACT_NOT_FOUND" | "ALREADY_LINKED" | "LEAD_SUPPRESSED" | "NOTHING_NEW" }
+  | { status: "SKIPPED"; reason: "INVALID_NUMBER" | "CONTACT_NOT_FOUND" | "ALREADY_LINKED" | "LEAD_SUPPRESSED" | "NO_PHONE" | "NOTHING_NEW" }
 
 /** Phone matches considered when the document resolves an ambiguous contact. */
 const MAX_AMBIGUOUS_CANDIDATES = 20
@@ -87,7 +87,7 @@ export async function applyIdentityDocument(input: {
   }
 
   const ensured = await ensureLead(contact, input.conversationId)
-  if (!ensured.lead) return { status: "SKIPPED", reason: "LEAD_SUPPRESSED" }
+  if (!ensured.lead) return { status: "SKIPPED", reason: "noPhone" in ensured ? "NO_PHONE" : "LEAD_SUPPRESSED" }
   const lead = ensured.lead
 
   const name = (document.documentType === "NIT" ? document.businessName || document.fullName : document.fullName).trim()

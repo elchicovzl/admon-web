@@ -1,3 +1,4 @@
+import { Prisma } from "@prisma/client"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 const m = vi.hoisted(() => ({
@@ -221,7 +222,7 @@ describe("applyContactSync (S5)", () => {
 
     expect(m.contactUpsert).toHaveBeenCalledWith({
       where: { waId: CLIENT },
-      create: { waId: CLIENT, phoneBookName: "Juan Pérez", userId: "CO.1" },
+      create: { waId: CLIENT, phoneBookName: "Juan Pérez" },
       update: { phoneBookName: "Juan Pérez" },
     })
     // Same Client matching as every other contact (S5: "Client match as usual").
@@ -292,6 +293,26 @@ describe("applyContactSync (S5)", () => {
     expect(m.upsertAndMatchContact).toHaveBeenCalledWith({ waId: null, userId: "CO.7", seenAt: new Date(1760000060 * 1000) })
     const rows = m.messageCreateMany.mock.calls[0][0].data
     expect(rows.map((r: { direction: string }) => r.direction)).toEqual(["IN", "OUT"])
+  })
+
+  it("never creates a contact with a user id another contact owns: the batch goes on (customer changed number)", async () => {
+    m.contactUpsert
+      .mockResolvedValueOnce({ id: "new-1", waId: "573000000002", userId: null, clientId: null, matchLocked: false })
+      .mockResolvedValueOnce({ id: "new-2", waId: "573000000003", userId: null, clientId: null, matchLocked: false })
+    m.contactUpdate.mockRejectedValueOnce(new Prisma.PrismaClientKnownRequestError("unique", { code: "P2002", clientVersion: "t" }))
+
+    await expect(
+      applyContactSync(
+        syncPayload([
+          { type: "contact", contact: { full_name: "Nuevo número", phone_number: "573000000002", user_id: "CO.X" }, action: "add" },
+          { type: "contact", contact: { full_name: "Otro", phone_number: "573000000003" }, action: "add" },
+        ])
+      )
+    ).resolves.toBeUndefined()
+
+    // Created without the user id; it is attached afterwards only if free.
+    expect(m.contactUpsert.mock.calls[0][0].create).toEqual({ waId: "573000000002", phoneBookName: "Nuevo número" })
+    expect(m.contactUpsert).toHaveBeenCalledTimes(2)
   })
 
   it("skips entries that are not contacts or have neither phone nor user id", async () => {

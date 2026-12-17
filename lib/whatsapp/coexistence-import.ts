@@ -169,7 +169,8 @@ async function storePhoneBookEntry(waId: string | null, userId: string | null, n
 
   let stored = await prisma.whatsAppContact.upsert({
     where: { waId },
-    create: { waId, phoneBookName: name, ...(userId ? { userId } : {}) },
+    // Never create with the user id: another contact may already own it (customer changed number).
+    create: { waId, phoneBookName: name },
     update: { phoneBookName: name },
   })
   if (userId && !stored.userId) {
