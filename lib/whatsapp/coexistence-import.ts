@@ -71,11 +71,9 @@ async function importThread(thread: Record<string, unknown>, businessWaId: strin
 
   const data = messages.map(({ raw, parsed }) => {
     const sender = parsed.from ? normalizeWaId(parsed.from) : null
-    const outbound = businessWaId
-      ? sender === businessWaId
-      : waId
-        ? sender !== waId
-        : parsed.fromUserId !== userId
+    // A customer message may carry only its user id; the business number never does.
+    const fromCustomer = (waId !== null && sender === waId) || (parsed.fromUserId !== null && (!userId || parsed.fromUserId === userId))
+    const outbound = businessWaId ? sender === businessWaId : !fromCustomer
     const status: MessageStatus = outbound
       ? (HISTORY_STATUS[asString(asRecord(raw.history_context)?.status) ?? ""] ?? "SENT")
       : "RECEIVED"

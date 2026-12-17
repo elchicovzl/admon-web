@@ -110,7 +110,9 @@ export async function processEcho(payload: unknown, options: ProcessEchoOptions)
   // 2. Resolve the chat. A person may write first from the phone, so the contact and its
   //    conversation can be created here (HUMAN: a human already started it).
   const contact =
-    (customerWaId ? await prisma.whatsAppContact.findUnique({ where: { waId: customerWaId } }) : null) ??
+    (customerWaId
+      ? await prisma.whatsAppContact.findUnique({ where: { waId: customerWaId } })
+      : await prisma.whatsAppContact.findUnique({ where: { userId: customerUserId as string } })) ??
     (await resolveContact({ waId: customerWaId, userId: customerUserId, seenAt: echo.timestamp }))
   const conversation = await getOrCreateConversation(contact, echo.timestamp, {
     status: "HUMAN",

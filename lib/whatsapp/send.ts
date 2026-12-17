@@ -293,6 +293,13 @@ export async function sendOutboundMessage(data: SendJobData, context: SendContex
         return { kind: "failed" }
       }
 
+      // Phone, else the business-scoped user id of a username customer (sent as `recipient`).
+      const to = conversation.contact.waId ?? conversation.contact.userId
+      if (!to) {
+        await markFailed(tx, message.id, SendErrorCode.NO_RECIPIENT, "El contacto no tiene teléfono ni usuario de WhatsApp.")
+        return { kind: "failed" }
+      }
+
       // Defense in depth for WC-13: only templates may leave once the 24 h window is closed.
       if (message.type !== "TEMPLATE" && !isWindowOpen(now(), conversation.lastInboundAt)) {
         await markFailed(
@@ -343,8 +350,6 @@ export async function sendOutboundMessage(data: SendJobData, context: SendContex
       })
       if (claimed.count === 0) return { kind: "skipped" }
 
-      // Phone, else the business-scoped user id of a username customer (sent as `recipient`).
-      const to = conversation.contact.waId ?? conversation.contact.userId ?? ""
       try {
         let wamid: string
         if (file) {

@@ -263,6 +263,31 @@ describe("sendOutboundMessage", () => {
     expect(m.sendText).not.toHaveBeenCalled()
   })
 
+  it("sends to the user id of a username customer whose phone is hidden (S3)", async () => {
+    m.msgFindUnique.mockImplementation(async ({ select }) =>
+      "conversationId" in select
+        ? { conversationId: "conv-1" }
+        : row({ conversation: { stateVersion: 3, lastInboundAt: NOW, contact: { waId: null, userId: "CO.17170412345" } } })
+    )
+
+    await sendOutboundMessage({ messageId: "m1" }, RETRYING)
+
+    expect(m.sendText.mock.calls[0][0]).toBe("CO.17170412345")
+  })
+
+  it("fails locally, without calling Meta, when the contact has neither phone nor user id", async () => {
+    m.msgFindUnique.mockImplementation(async ({ select }) =>
+      "conversationId" in select
+        ? { conversationId: "conv-1" }
+        : row({ conversation: { stateVersion: 3, lastInboundAt: NOW, contact: { waId: null, userId: null } } })
+    )
+
+    await sendOutboundMessage({ messageId: "m1" }, RETRYING)
+
+    expect(m.sendText).not.toHaveBeenCalled()
+    expect(failedWith("NO_RECIPIENT")).toBeDefined()
+  })
+
   it("fails WINDOW_CLOSED without calling Meta when the 24h window is closed (S-WC-12)", async () => {
     m.msgFindUnique.mockImplementation(async ({ select }) =>
       "conversationId" in select

@@ -294,11 +294,13 @@ describe("processEcho: phone-app echoes (WC-8, S-WC-6, S-CH-1)", () => {
     const { to: _to, ...withoutPhone } = raw
     void _to
     const userPayload = { ...(payload as Record<string, unknown>), item: { ...withoutPhone, to_user_id: "CO.17170412345" } }
+    m.contactFindUnique.mockResolvedValue(null)
     m.upsertAndMatchContact.mockResolvedValue({ id: "u1", waId: null, userId: "CO.17170412345" })
 
     await processEcho(userPayload, { eventId: "ev1", attempt: 0, now: NOW, receivedAt: NOW })
 
-    expect(m.contactFindUnique).not.toHaveBeenCalled()
+    // Looked up first so an echo never rewinds the customer's lastSeenAt (R4).
+    expect(m.contactFindUnique).toHaveBeenCalledWith({ where: { userId: "CO.17170412345" } })
     expect(m.upsertAndMatchContact).toHaveBeenCalledWith({ waId: null, userId: "CO.17170412345", seenAt: ECHO_AT })
     expect(m.getOrCreateConversation).toHaveBeenCalledWith(expect.objectContaining({ id: "u1" }), ECHO_AT, expect.any(Object))
   })

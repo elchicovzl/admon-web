@@ -277,6 +277,25 @@ describe("applyContactSync (S5)", () => {
     })
   })
 
+  it("treats a customer message without phone as inbound even in a phone thread (R3)", async () => {
+    const payload = historyPayload([
+      {
+        threads: [
+          {
+            id: CLIENT,
+            context: { wa_id: CLIENT, user_id: "CO.5" },
+            messages: [{ from_user_id: "CO.5", id: "wamid.HX1", timestamp: "1760000000", type: "text", text: { body: "hola" } }],
+          },
+        ],
+      },
+    ])
+    delete (payload.value as { metadata?: unknown }).metadata
+
+    await importHistoryChunk(payload, RECEIVED)
+
+    expect(m.messageCreateMany.mock.calls[0][0].data[0].direction).toBe("IN")
+  })
+
   it("imports a history thread that has only a user id (S5)", async () => {
     const userThread = {
       context: { user_id: "CO.7" },

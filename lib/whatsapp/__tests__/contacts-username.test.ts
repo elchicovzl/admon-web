@@ -74,6 +74,15 @@ describe("resolveContact (username contacts, S2)", () => {
     expect(contact.id).toBe("u1")
   })
 
+  it("keeps the username on a phone contact too (R3)", async () => {
+    m.upsert.mockResolvedValue({ ...base, id: "p1", waId: PHONE, userId: USER, username: null })
+    m.update.mockResolvedValue({ ...base, id: "p1", waId: PHONE, userId: USER, username: "miguelv" })
+
+    await resolveContact({ waId: PHONE, userId: USER, username: "miguelv", seenAt: SEEN })
+
+    expect(m.update).toHaveBeenLastCalledWith({ where: { id: "p1" }, data: { username: "miguelv" } })
+  })
+
   it("stores the user id on the phone contact when it is free", async () => {
     m.upsert.mockResolvedValue({ ...base, id: "p1", waId: PHONE, userId: null })
     m.update.mockResolvedValue({ ...base, id: "p1", waId: PHONE, userId: USER })

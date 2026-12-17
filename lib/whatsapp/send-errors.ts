@@ -5,6 +5,8 @@
  */
 export const SendErrorCode = {
   WINDOW_CLOSED: "WINDOW_CLOSED",
+  /** The contact has neither phone nor WhatsApp user id: nothing to address. */
+  NO_RECIPIENT: "NO_RECIPIENT",
   STALE_STATE: "STALE_STATE",
   RETRIES_EXHAUSTED: "RETRIES_EXHAUSTED",
   QUEUE_UNAVAILABLE: "QUEUE_UNAVAILABLE",

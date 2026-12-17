@@ -99,9 +99,13 @@ export async function resolveContact(input: {
     }
 
     const contact = await upsertAndMatchContact({ waId, profileName, seenAt: input.seenAt })
-    if (!userId || contact.userId) return contact
+    const extra = {
+      ...(userId && !contact.userId ? { userId } : {}),
+      ...(username && contact.username !== username ? { username } : {}),
+    }
+    if (Object.keys(extra).length === 0) return contact
     try {
-      return await prisma.whatsAppContact.update({ where: { id: contact.id }, data: { userId } })
+      return await prisma.whatsAppContact.update({ where: { id: contact.id }, data: extra })
     } catch (error) {
       if (!isUniqueViolation(error)) throw error
       console.warn("[whatsapp] user id already belongs to another contact; kept on that contact")
