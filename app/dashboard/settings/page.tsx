@@ -7,7 +7,8 @@ import { ProfileSettingsForm } from '@/components/dashboard/profile-settings-for
 import { ConfiguracionEmpresaForm } from '@/components/dashboard/configuracion-empresa-form'
 import { getConfiguracionEmpresa } from '@/lib/actions/configuracion-empresa.actions'
 import { WhatsAppAiLimitsForm } from '@/components/dashboard/settings/whatsapp-ai-limits-form'
-import { getAiLimitSettings } from '@/lib/actions/whatsapp.actions'
+import { getAiLimitSettings, getAiTestSettings } from '@/lib/actions/whatsapp.actions'
+import { WhatsAppAiTestNumbersForm } from '@/components/dashboard/settings/whatsapp-ai-test-numbers-form'
 import { WhatsAppCoexistenceCard } from '@/components/dashboard/settings/whatsapp-coexistence-card'
 import { getCoexistenceOnboarding } from '@/lib/actions/whatsapp-coexistence.actions'
 
@@ -34,6 +35,7 @@ export default async function SettingsPage() {
       : null
   // The action re-checks SUPER_ADMIN against the database; a failed read shows the error.
   const lecturaLimitesIa = esSuperAdmin ? await getAiLimitSettings() : null
+  const lecturaPruebasIa = esSuperAdmin ? await getAiTestSettings() : null
   const lecturaCoexistencia = esSuperAdmin ? await getCoexistenceOnboarding() : null
 
   return (
@@ -81,6 +83,16 @@ export default async function SettingsPage() {
         <Alert variant="destructive" className="max-w-2xl">
           <AlertTitle>WhatsApp: conectar número</AlertTitle>
           <AlertDescription>{lecturaCoexistencia.error ?? 'No se pudo leer el estado de la conexión'}</AlertDescription>
+        </Alert>
+      )}
+
+      {lecturaPruebasIa?.success && lecturaPruebasIa.data && (
+        <WhatsAppAiTestNumbersForm initial={lecturaPruebasIa.data} />
+      )}
+      {lecturaPruebasIa && !lecturaPruebasIa.success && (
+        <Alert variant="destructive" className="max-w-2xl">
+          <AlertTitle>WhatsApp: números de prueba de la IA</AlertTitle>
+          <AlertDescription>{lecturaPruebasIa.error ?? 'No se pudieron leer los números de prueba'}</AlertDescription>
         </Alert>
       )}
 

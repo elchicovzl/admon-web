@@ -141,6 +141,12 @@ export interface AiUsageSummary {
 }
 
 /** AI cost and abuse limits as Configuración → WhatsApp shows them (SUPER_ADMIN only). */
+/** AI test mode: while on, the AI only answers these wa_ids (digits with country code). */
+export interface AiTestSettings {
+  testMode: boolean
+  numbers: string[]
+}
+
 export interface AiLimitSettings {
   /** null = not saved: the server value applies (no cap for the daily budget). */
   saved: {
