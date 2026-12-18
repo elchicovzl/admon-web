@@ -8,8 +8,13 @@ const m = vi.hoisted(() => ({
   processEcho: vi.fn(),
   importHistoryChunk: vi.fn(),
   applyContactSync: vi.fn(),
+  importHistoryItem: vi.fn(),
 }))
-vi.mock("../coexistence-import", () => ({ importHistoryChunk: m.importHistoryChunk, applyContactSync: m.applyContactSync }))
+vi.mock("../coexistence-import", () => ({
+  importHistoryChunk: m.importHistoryChunk,
+  applyContactSync: m.applyContactSync,
+  importHistoryItem: m.importHistoryItem,
+}))
 vi.mock("../echoes", () => ({ processEcho: m.processEcho }))
 vi.mock("../inbound", () => ({ processInboundMessage: m.processInboundMessage }))
 vi.mock("../statuses", async (importOriginal) => ({
@@ -91,6 +96,20 @@ describe("processWebhookEvent", () => {
   function coexistenceDelivery(field: string, value: Record<string, unknown>) {
     return { object: "whatsapp_business_account", entry: [{ id: "WABA1", changes: [{ field, value: { messaging_product: "whatsapp", ...value } }] }] }
   }
+
+  it.each([
+    ["MESSAGE", "messages", { from: "573104445566", id: "wamid.H1", timestamp: "1760000000", type: "image", image: { id: "mm1", mime_type: "image/jpeg" } }],
+    ["ECHO", "message_echoes", { from: "573197941064", to: "573104445566", id: "wamid.H2", timestamp: "1760000000", type: "document", document: { id: "mm2", mime_type: "application/pdf" } }],
+  ])("imports a history %s (field history) inertly instead of processing it live", async (kind, key, item) => {
+    const event = eventOf(coexistenceDelivery("history", { metadata: { display_phone_number: "573197941064", phone_number_id: "P1" }, [key]: [item] }))
+    expect(event.kind).toBe(kind)
+
+    await processWebhookEvent(event, RECEIVED)
+
+    expect(m.importHistoryItem).toHaveBeenCalledWith(event.payload, kind, RECEIVED)
+    expect(m.processInboundMessage).not.toHaveBeenCalled()
+    expect(m.processEcho).not.toHaveBeenCalled()
+  })
 
   it("imports a Coexistence history chunk (S4)", async () => {
     const event = eventOf(coexistenceDelivery("history", { history: [{ threads: [] }] }))

@@ -2,7 +2,7 @@ import type { MessageStatus, WhatsAppContact } from "@prisma/client"
 import prisma from "@/lib/db/prisma"
 import { normalizeWaId } from "@/lib/utils/phone"
 import { applyClientMatch, resolveContact } from "./contacts"
-import { getOrCreateConversation, messagePreview, parseInboundMessage } from "./inbound"
+import { enqueueMediaDownload, getOrCreateConversation, messagePreview, parseInboundMessage } from "./inbound"
 import { statusRank } from "./statuses"
 import { asRecord, isUniqueViolation } from "./utils"
 
@@ -16,7 +16,10 @@ import { asRecord, isUniqueViolation } from "./utils"
  * The history import is deliberately inert: it records what already happened on the phone,
  * so it never runs a state transition, never touches the 24 h window (`lastInboundAt`) or
  * the unread count, never notifies, never schedules an AI turn, never creates a lead and
- * never downloads media. New conversations start HUMAN with a HISTORY_IMPORT audit event.
+ * never downloads media from threads. New conversations start HUMAN with a HISTORY_IMPORT audit event.
+ *
+ * The last 14 days of media come separately, as `messages` / `message_echoes` under the same
+ * `history` field (`importHistoryItem`): imported just as inertly, but their files are downloaded.
  */
 
 const HISTORY_STATUS: Record<string, MessageStatus> = {
@@ -138,6 +141,96 @@ export async function importHistoryChunk(payload: unknown, receivedAt: Date = ne
       const record = asRecord(thread)
       if (record) await importThread(record, businessWaId, receivedAt)
     }
+  }
+}
+
+const MEDIA_SELECT = { id: true, createdAt: true, media: { select: { id: true } } } as const
+
+/**
+ * One media message (MESSAGE) or echo (ECHO) of the `history` field: past media the business
+ * already saw on the phone. Stored like a thread message (no transition, unread, 24 h window,
+ * notification, lead or AI turn) but with its media, downloaded. The thread import may have stored
+ * the same wamid as a placeholder without media: that row gets its real type and media.
+ */
+export async function importHistoryItem(payload: unknown, kind: "MESSAGE" | "ECHO", receivedAt: Date = new Date()): Promise<void> {
+  const raw = asRecord(asRecord(payload)?.item)
+  if (!raw) return
+  const outbound = kind === "ECHO"
+  const waId = normalizeWaId(asString(outbound ? raw.to : raw.from))
+  const userId = asString(outbound ? (raw.to_user_id ?? raw.recipient_user_id) : raw.from_user_id)
+  if (!waId && !userId) return
+  const parsed = parseInboundMessage({ ...raw, from: raw.from ?? waId ?? userId }, receivedAt)
+  if (!parsed) return
+
+  const media = parsed.media ? { create: { ...parsed.media, status: "PENDING" as const } } : undefined
+  const existing = await prisma.whatsAppMessage.findUnique({
+    where: { wamid: parsed.wamid },
+    select: { id: true, conversationId: true, createdAt: true, media: { select: { id: true, status: true } } },
+  })
+
+  let stored: { id: string; conversationId: string; createdAt: Date | undefined }
+  if (existing) {
+    if (existing.media) {
+      // Redelivery. A previous attempt may have failed after storing the row: re-enqueue a download
+      // still pending (singletonKey makes it safe) and redo the forward-only updates below.
+      if (existing.media.status === "PENDING") await enqueueMediaDownload(existing.id)
+    } else if (media) {
+      const completed = await prisma.whatsAppMessage.update({
+        where: { id: existing.id },
+        data: { type: parsed.type, media },
+        select: { id: true, media: { select: { id: true } } },
+      })
+      await enqueueMediaDownload(completed.id)
+    }
+    stored = existing
+  } else {
+    const contact = await contactFor(waId, userId, parsed.timestamp)
+    const conversation = await getOrCreateConversation(contact, parsed.timestamp, {
+      status: "HUMAN",
+      event: "HISTORY_IMPORT",
+      actor: "SYSTEM",
+    })
+    const status: MessageStatus = outbound ? "SENT" : "RECEIVED"
+
+    let created: { id: string; createdAt: Date; media: { id: string } | null }
+    try {
+      created = await prisma.whatsAppMessage.create({
+        data: {
+          conversationId: conversation.id,
+          wamid: parsed.wamid,
+          direction: outbound ? "OUT" : "IN",
+          source: outbound ? "PHONE_APP" : "CLIENT",
+          type: parsed.type,
+          text: parsed.text,
+          status,
+          statusRank: statusRank(status),
+          contextWamid: parsed.contextWamid,
+          timestamp: parsed.timestamp,
+          sentAt: outbound ? parsed.timestamp : null,
+          ...(media ? { media } : {}),
+        },
+        select: MEDIA_SELECT,
+      })
+    } catch (error) {
+      // A concurrent delivery of the same wamid won: retry so this one completes it or skips.
+      if (isUniqueViolation(error)) throw new Error(`History item ${parsed.wamid} stored concurrently; retrying`)
+      throw error
+    }
+    if (created.media) await enqueueMediaDownload(created.id)
+    stored = { id: created.id, conversationId: conversation.id, createdAt: created.createdAt }
+  }
+
+  // Both updates are forward-only, so a redelivery repeats them safely.
+  await prisma.conversation.updateMany({
+    where: { id: stored.conversationId, lastMessageAt: { lte: parsed.timestamp } },
+    data: { lastMessageAt: parsed.timestamp, lastMessagePreview: messagePreview(parsed) },
+  })
+  // Past messages are never answered by the AI: move its cursor past this row.
+  if (!outbound && stored.createdAt) {
+    await prisma.conversation.updateMany({
+      where: { id: stored.conversationId, OR: [{ aiCursorAt: null }, { aiCursorAt: { lt: stored.createdAt } }] },
+      data: { aiCursorAt: stored.createdAt },
+    })
   }
 }
 
