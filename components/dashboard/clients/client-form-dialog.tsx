@@ -50,6 +50,10 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import {
+  SearchableSelect,
+  type SearchableSelectOption,
+} from '@/components/ui/searchable-select'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { PhoneInput } from '@/components/ui/phone-input'
@@ -143,6 +147,22 @@ const CLIENT_TYPE_OPTIONS: { value: ClientType; label: string }[] = [
   { value: ClientType.EMPRESA, label: 'Empresa' },
   { value: ClientType.INDEPENDIENTE, label: 'Independiente' },
 ]
+
+/**
+ * Options for the municipio picker. A saved value that is no longer in the
+ * official list (older spellings such as "Cúcuta" or "Mompox") stays
+ * selectable so editing a client never silently drops its address.
+ */
+function municipioOptions(
+  municipios: string[],
+  current: string | undefined
+): SearchableSelectOption[] {
+  const options = municipios.map((mun) => ({ value: mun, label: mun }))
+  if (current && !municipios.includes(current)) {
+    options.unshift({ value: current, label: current })
+  }
+  return options
+}
 
 export function ClientFormDialog({
   open,
@@ -618,30 +638,20 @@ export function ClientFormDialog({
                       render={({ field }) => (
                         <FormItem>
                           <FormLabel>Municipio</FormLabel>
-                          <Select
-                            onValueChange={field.onChange}
-                            value={field.value || ''}
-                            disabled={isLoading || !addressDepartamento}
-                          >
-                            <FormControl>
-                              <SelectTrigger>
-                                <SelectValue placeholder="Seleccionar" />
-                              </SelectTrigger>
-                            </FormControl>
-                            <SelectContent>
-                              {municipios.length > 0 ? (
-                                municipios.map((mun) => (
-                                  <SelectItem key={mun} value={mun}>
-                                    {mun}
-                                  </SelectItem>
-                                ))
-                              ) : (
-                                <div className="py-6 text-center text-sm text-muted-foreground">
-                                  Selecciona un departamento primero
-                                </div>
-                              )}
-                            </SelectContent>
-                          </Select>
+                          <FormControl>
+                            <SearchableSelect
+                              options={municipioOptions(municipios, field.value)}
+                              value={field.value || null}
+                              onValueChange={(value) => field.onChange(value ?? '')}
+                              placeholder={
+                                addressDepartamento
+                                  ? 'Seleccionar'
+                                  : 'Selecciona un departamento primero'
+                              }
+                              searchPlaceholder="Buscar municipio..."
+                              disabled={isLoading || !addressDepartamento}
+                            />
+                          </FormControl>
                           <FormMessage />
                         </FormItem>
                       )}
