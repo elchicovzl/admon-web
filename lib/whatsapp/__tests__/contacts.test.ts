@@ -256,7 +256,7 @@ describe("recoverMissingLeads", () => {
     expect(created).toBe(1)
   })
 
-  it("only selects eligible contacts: unsuppressed, no lead row, under the attempt cap, past the cooldown", async () => {
+  it("only selects eligible contacts: unsuppressed, no lead row, a live inbound, under the attempt cap, past the cooldown", async () => {
     m.contactFindMany.mockResolvedValue([])
 
     await recoverMissingLeads(50, NOW)
@@ -268,7 +268,8 @@ describe("recoverMissingLeads", () => {
           waId: { not: null },
           leadSuppressed: false,
           lead: null, // a DISCARDED lead still has its row, so it is never "missing"
-          conversation: { isNot: null },
+          // Only a live inbound creates a lead: history imports and echo-only chats never had one to lose.
+          conversation: { is: { lastInboundAt: { not: null } } },
           leadRecoveryAttempts: { lt: LEAD_RECOVERY_MAX_ATTEMPTS },
           OR: [{ leadRecoveryAt: null }, { leadRecoveryAt: { lt: new Date(NOW.getTime() - LEAD_RECOVERY_COOLDOWN_MS) } }],
         },

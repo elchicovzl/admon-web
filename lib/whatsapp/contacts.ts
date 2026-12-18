@@ -371,9 +371,11 @@ export const LEAD_RECOVERY_COOLDOWN_MS = 15 * 60 * 1000
 /**
  * Recovery for a swallowed `ensureLead` failure (LD-2 lets lead creation fail without
  * blocking the message). The failure leaves a recognizable shape: an UNMATCHED contact
- * that has a conversation but no lead. `confirmContactAsUnknown` and every inbound
- * create the lead immediately, and AMBIGUOUS contacts are excluded on purpose (LD-8), so
- * anything matching this query is a lead that should exist. Idempotent: `ensureLead`
+ * whose conversation received a live inbound (`lastInboundAt` set) but has no lead.
+ * `confirmContactAsUnknown` and every inbound create the lead immediately, and AMBIGUOUS
+ * contacts are excluded on purpose (LD-8), so anything matching this query is a lead that
+ * should exist. Conversations without a live inbound (Coexistence history imports, chats the
+ * business started from the phone) never created a lead, so there is nothing to recover. Idempotent: `ensureLead`
  * never duplicates. Runs from the `wa.event.sweep` cron; one failure does not stop the
  * rest. Returns how many leads were created.
  *
@@ -396,7 +398,7 @@ export async function recoverMissingLeads(
       waId: { not: null },
       leadSuppressed: false,
       lead: null,
-      conversation: { isNot: null },
+      conversation: { is: { lastInboundAt: { not: null } } },
       leadRecoveryAttempts: { lt: LEAD_RECOVERY_MAX_ATTEMPTS },
       OR: [{ leadRecoveryAt: null }, { leadRecoveryAt: { lt: retryBefore } }],
     },
