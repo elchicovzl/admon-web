@@ -243,6 +243,83 @@ export async function confirmContactAsUnknown(
   return createLeadOnce(contact, conversationId)
 }
 
+/**
+ * Identification numbers the business wrote in a phone-book name, e.g.
+ * "Ana / LUISA ARANGO CC 1.037.626.440" → ["1037626440"]: digit runs of 6 to 11 digits, or
+ * dotted groups ("1.037.626.440"). A NIT's check digit after a dash is not part of the run.
+ */
+export function idNumbersInName(name: string): string[] {
+  const found = name.match(/(?<![\d.])\d{1,3}(?:\.\d{3})+(?![\d.])|(?<!\d)\d{6,11}(?!\d)/g) ?? []
+  const numbers = found.map((value) => value.replace(/\D/g, "")).filter((digits) => digits.length >= 6 && digits.length <= 11)
+  return [...new Set(numbers)]
+}
+
+/** Digits of an identification number, plus the same without a NIT's check digit ("900123456-7"). */
+function idNumberKeys(value: string): string[] {
+  const digits = value.replace(/\D/g, "")
+  const withoutCheckDigit = value.replace(/-\s*\d\s*$/, "").replace(/\D/g, "")
+  return [...new Set([digits, withoutCheckDigit])].filter((key) => key.length >= 6)
+}
+
+export interface ClientSuggestion {
+  id: string
+  fullName: string
+  identificationNumber: string
+  /** Where the number came from: the business's phone-book name, or the lead's own data. */
+  source: "PHONE_BOOK" | "LEAD_DATA"
+}
+
+export interface LeadForSuggestion {
+  id: string
+  phoneE164: string
+  phoneBookName: string | null
+  identificationNumber: string | null
+}
+
+/**
+ * Suggests the existing Client a lead may belong to, never links it: the person writing is often
+ * a relative or an assistant, so a manager decides. Numbers come from the phone-book name ("… CC
+ * 1037626440") and from the lead's identification. A lead gets a suggestion only when its numbers
+ * point to exactly one active, non-deleted Client; numbers equal to the lead's own phone are
+ * ignored, and identifications with letters (passports) are never compared by digits. One query
+ * for the whole page.
+ */
+export async function suggestClientsForLeads(leads: LeadForSuggestion[]): Promise<Map<string, ClientSuggestion>> {
+  const wanted = leads.map((lead) => {
+    const ownPhone = waIdMatchCandidates(lead.phoneE164)
+    const fromBook = lead.phoneBookName ? idNumbersInName(lead.phoneBookName) : []
+    const fromLead = lead.identificationNumber ? idNumberKeys(lead.identificationNumber) : []
+    const numbers = new Map<string, ClientSuggestion["source"]>()
+    for (const key of fromLead) if (!ownPhone.includes(key)) numbers.set(key, "LEAD_DATA")
+    for (const key of fromBook) if (!ownPhone.includes(key) && !numbers.has(key)) numbers.set(key, "PHONE_BOOK")
+    return { id: lead.id, numbers }
+  })
+  const all = [...new Set(wanted.flatMap((lead) => [...lead.numbers.keys()]))]
+  const suggestions = new Map<string, ClientSuggestion>()
+  if (all.length === 0) return suggestions
+
+  const clients = await prisma.$queryRaw<{ id: string; fullName: string; identificationNumber: string }[]>(Prisma.sql`
+    SELECT id, "fullName", "identificationNumber" FROM clients
+    WHERE "isActive" = true
+      AND status <> 'ELIMINADO'
+      AND "identificationNumber" !~ '[A-Za-z]'
+      AND (
+        regexp_replace("identificationNumber", '\D', '', 'g') IN (${Prisma.join(all)})
+        OR regexp_replace(regexp_replace("identificationNumber", '-\s*\d\s*$', ''), '\D', '', 'g') IN (${Prisma.join(all)})
+      )
+  `)
+
+  for (const lead of wanted) {
+    const matches = new Map<string, ClientSuggestion>()
+    for (const client of clients) {
+      const key = idNumberKeys(client.identificationNumber).find((candidate) => lead.numbers.has(candidate))
+      if (key) matches.set(client.id, { ...client, source: lead.numbers.get(key) as ClientSuggestion["source"] })
+    }
+    if (matches.size === 1) suggestions.set(lead.id, [...matches.values()][0])
+  }
+  return suggestions
+}
+
 export type LinkContactOutcome = { ok: true } | { ok: false; code: "CLIENT_NOT_FOUND" }
 
 /**

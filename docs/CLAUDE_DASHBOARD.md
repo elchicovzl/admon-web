@@ -822,6 +822,14 @@ Cuando un sub-proceso pasa a **Devuelto** (`RETURNED`, motivo obligatorio), `upd
 - Convertir: abre el formulario normal de cliente prellenado (`leadToClientDefaults`, teléfono en
   formato `+57 3001234567`); al crear el cliente se llama `convertLead({ leadId, clientId })`, que
   vincula el contacto y marca el lead CONVERTED.
+- Sugerencia de cliente existente: `listLeads` calcula, para los leads no convertidos de la página,
+  `clientSuggestion` (`suggestClientsForLeads` en `lib/whatsapp/contacts.ts`, una sola consulta). Toma
+  los números de identificación escritos en el nombre de la agenda del teléfono ("… CC 1037626440",
+  `idNumbersInName`) y la identificación del lead; ignora puntos, el dígito de verificación del NIT,
+  identificaciones con letras y números iguales al teléfono del lead. Solo sugiere si apuntan a
+  exactamente un cliente activo. Nunca vincula sola (quien escribe puede ser un familiar con la cédula
+  de otra persona): "Vincular" pide confirmación y llama `convertLead`. Si la consulta falla, la
+  lista se muestra sin sugerencias.
 - Pestaña WhatsApp del perfil (PR2.5): `/dashboard/clients/[id]?tab=whatsapp`. El perfil queda en
   la pestaña "Perfil" (mismas secciones, mismo orden, siempre montadas) y la pestaña "WhatsApp" solo
   se muestra a SUPER_ADMIN o a quien tenga `canAccessWhatsApp` (la sesión decide si se ve; la acción

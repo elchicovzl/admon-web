@@ -36,9 +36,11 @@ import {
   confirmContactAsUnknown,
   ensureLead,
   findClientsByWaId,
+  idNumbersInName,
   linkContactToClient,
   recoverMissingLeads,
   removeLead,
+  suggestClientsForLeads,
   unlinkContactFromClient,
   upsertAndMatchContact,
 } from "../contacts"
@@ -463,5 +465,60 @@ describe("unlinkContactFromClient (manual unlink)", () => {
     })
     expect(r.created).toBe(true)
     expect(m.notify).toHaveBeenCalledWith(expect.objectContaining({ type: "NEW_LEAD" }))
+  })
+})
+
+describe("idNumbersInName", () => {
+  it.each([
+    ["Ana María Gutiérrez/ LUISA ARANGO CC 1037626440", ["1037626440"]],
+    ["Pedro Gómez CC 1.037.626.440", ["1037626440"]],
+    ["Ferretería NIT 900123456-7", ["900123456"]],
+    ["Carlos A Hurtado - JOSE QUIROGA Cc 82384658 / 43123456", ["82384658", "43123456"]],
+    ["Juan apto 12345", []],
+    ["Lucía", []],
+  ])("reads %s", (name, expected) => {
+    expect(idNumbersInName(name)).toEqual(expected)
+  })
+})
+
+describe("suggestClientsForLeads", () => {
+  const lead = { id: "l1", phoneE164: "+573104445566", phoneBookName: "Ana / LUISA ARANGO CC 1.037.626.440", identificationNumber: null }
+  const luisa = { id: "k1", fullName: "Luisa Arango", identificationNumber: "1.037.626.440" }
+
+  it("suggests the one Client whose identification is in the phone-book name, without linking anything", async () => {
+    m.queryRaw.mockResolvedValue([luisa])
+
+    const suggestions = await suggestClientsForLeads([lead])
+
+    expect(suggestions.get("l1")).toEqual({ ...luisa, source: "PHONE_BOOK" })
+    expect((m.queryRaw.mock.calls[0][0] as Prisma.Sql).values).toEqual(expect.arrayContaining(["1037626440"]))
+    expect(m.contactUpdate).not.toHaveBeenCalled()
+    expect(m.transaction).not.toHaveBeenCalled()
+  })
+
+  it("uses the lead's own identification, ignoring a NIT check digit", async () => {
+    m.queryRaw.mockResolvedValue([{ id: "k2", fullName: "Ferretería SAS", identificationNumber: "900123456-7" }])
+
+    const suggestions = await suggestClientsForLeads([{ ...lead, phoneBookName: null, identificationNumber: "900.123.456" }])
+
+    expect(suggestions.get("l1")).toMatchObject({ id: "k2", source: "LEAD_DATA" })
+  })
+
+  it("suggests nothing when the numbers point to several Clients or to none", async () => {
+    m.queryRaw.mockResolvedValue([luisa, { id: "k3", fullName: "Otra", identificationNumber: "43123456" }])
+
+    const suggestions = await suggestClientsForLeads([
+      { ...lead, phoneBookName: "Ana CC 1037626440 / 43123456" },
+      { ...lead, id: "l2", phoneBookName: "Pedro CC 55555555" },
+    ])
+
+    expect(suggestions.size).toBe(0)
+  })
+
+  it("does not query when no lead carries a number other than its own phone", async () => {
+    const suggestions = await suggestClientsForLeads([{ ...lead, phoneBookName: "Ana 3104445566" }, { ...lead, id: "l2", phoneBookName: null }])
+
+    expect(suggestions.size).toBe(0)
+    expect(m.queryRaw).not.toHaveBeenCalled()
   })
 })
