@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import type { LeadStatus } from '@prisma/client'
-import { MessageCircle, MoreHorizontal, UserPlus } from 'lucide-react'
+import { Link2, MessageCircle, MoreHorizontal, UserPlus } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -29,6 +29,8 @@ export interface LeadRowHandlers {
   onEdit: (lead: LeadListItem) => void
   onSetStatus: (lead: LeadListItem, status: 'NEW' | 'CONTACTED' | 'DISCARDED') => void
   onConvert: (lead: LeadListItem) => void
+  /** Asks to link the lead to its suggested existing client (`lead.clientSuggestion`). */
+  onLinkSuggestion: (lead: LeadListItem) => void
   onDelete: (lead: LeadListItem) => void
 }
 
@@ -37,7 +39,20 @@ interface LeadsTableProps extends LeadRowHandlers {
   pendingId: string | null
 }
 
-export function LeadsTable({ items, pendingId, onEdit, onSetStatus, onConvert, onDelete }: LeadsTableProps) {
+const SUGGESTION_SOURCE: Record<NonNullable<LeadListItem['clientSuggestion']>['source'], string> = {
+  PHONE_BOOK: 'según la agenda del teléfono',
+  LEAD_DATA: 'según los datos del lead',
+}
+
+export function LeadsTable({
+  items,
+  pendingId,
+  onEdit,
+  onSetStatus,
+  onConvert,
+  onLinkSuggestion,
+  onDelete,
+}: LeadsTableProps) {
   return (
     <Table>
       <TableHeader>
@@ -62,6 +77,28 @@ export function LeadsTable({ items, pendingId, onEdit, onSetStatus, onConvert, o
                   </Link>
                 ) : (
                   leadDisplayName(lead)
+                )}
+                {!converted && lead.clientSuggestion && (
+                  <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-normal text-muted-foreground">
+                    <span>
+                      Posible cliente:{' '}
+                      <Link href={`/dashboard/clients/${lead.clientSuggestion.id}`} className="text-foreground hover:underline">
+                        {lead.clientSuggestion.fullName}
+                      </Link>{' '}
+                      ({lead.clientSuggestion.identificationNumber}, {SUGGESTION_SOURCE[lead.clientSuggestion.source]})
+                    </span>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="link"
+                      className="h-auto p-0 text-xs"
+                      disabled={pendingId === lead.id}
+                      onClick={() => onLinkSuggestion(lead)}
+                    >
+                      <Link2 className="h-3 w-3" />
+                      Vincular
+                    </Button>
+                  </div>
                 )}
               </TableCell>
               <TableCell className="whitespace-nowrap">{lead.phoneE164}</TableCell>

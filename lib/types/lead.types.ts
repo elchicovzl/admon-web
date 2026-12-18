@@ -15,8 +15,21 @@ export interface LeadListItem {
   notes: string | null
   conversationId: string | null
   convertedClient: { id: string; fullName: string } | null
+  /**
+   * Existing client this lead may belong to, by an identification number in the phone-book name
+   * or in the lead's data. Only a suggestion: a manager confirms it (`convertLead`). Null when none
+   * or when the lead is already converted.
+   */
+  clientSuggestion: LeadClientSuggestion | null
   createdAt: string
   updatedAt: string
+}
+
+export interface LeadClientSuggestion {
+  id: string
+  fullName: string
+  identificationNumber: string
+  source: 'PHONE_BOOK' | 'LEAD_DATA'
 }
 
 export interface LeadListPage {

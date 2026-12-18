@@ -3,9 +3,9 @@
 import type { Prisma } from '@prisma/client'
 import prisma from '@/lib/db/prisma'
 import type { ActionResponse } from '@/lib/types/auth.types'
-import type { LeadListItem, LeadListPage } from '@/lib/types/lead.types'
+import type { LeadClientSuggestion, LeadListItem, LeadListPage } from '@/lib/types/lead.types'
 import { requireWhatsAppAuth } from '@/lib/whatsapp/access'
-import { linkContactToClient, removeLead } from '@/lib/whatsapp/contacts'
+import { linkContactToClient, removeLead, suggestClientsForLeads } from '@/lib/whatsapp/contacts'
 import {
   convertLeadSchema,
   leadActionSchema,
@@ -41,13 +41,14 @@ const leadSelect = {
   notes: true,
   conversationId: true,
   convertedClient: { select: { id: true, fullName: true } },
+  contact: { select: { phoneBookName: true } },
   createdAt: true,
   updatedAt: true,
 } as const
 
 type LeadRow = Prisma.LeadGetPayload<{ select: typeof leadSelect }>
 
-function toListItem(row: LeadRow): LeadListItem {
+function toListItem(row: LeadRow, clientSuggestion: LeadClientSuggestion | null = null): LeadListItem {
   return {
     id: row.id,
     status: row.status,
@@ -61,8 +62,28 @@ function toListItem(row: LeadRow): LeadListItem {
     notes: row.notes,
     conversationId: row.conversationId,
     convertedClient: row.convertedClient,
+    clientSuggestion,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
+  }
+}
+
+/** Suggested existing clients for the open leads of a page; a failure only hides the suggestions. */
+async function suggestionsFor(rows: LeadRow[]): Promise<Map<string, LeadClientSuggestion>> {
+  try {
+    return await suggestClientsForLeads(
+      rows
+        .filter((row) => row.status !== 'CONVERTED')
+        .map((row) => ({
+          id: row.id,
+          phoneE164: row.phoneE164,
+          phoneBookName: row.contact?.phoneBookName ?? null,
+          identificationNumber: row.identificationNumber,
+        }))
+    )
+  } catch {
+    console.error('[leads] client suggestions failed')
+    return new Map()
   }
 }
 
@@ -102,10 +123,14 @@ export async function listLeads(input: ListLeadsInput = {}): Promise<ActionRespo
     })
     const hasMore = rows.length > limit
     const page = hasMore ? rows.slice(0, limit) : rows
+    const suggestions = await suggestionsFor(page)
 
     return {
       success: true,
-      data: { items: page.map(toListItem), nextCursor: hasMore ? page[page.length - 1].id : null },
+      data: {
+        items: page.map((row) => toListItem(row, suggestions.get(row.id) ?? null)),
+        nextCursor: hasMore ? page[page.length - 1].id : null,
+      },
     }
   } catch {
     console.error('[leads] listLeads failed')

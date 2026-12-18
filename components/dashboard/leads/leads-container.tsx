@@ -46,6 +46,7 @@ export function LeadsContainer({ initial }: { initial: LeadListPage }) {
   const [editing, setEditing] = useState<LeadListItem | null>(null)
   const [converting, setConverting] = useState<LeadListItem | null>(null)
   const [deleting, setDeleting] = useState<LeadListItem | null>(null)
+  const [linking, setLinking] = useState<LeadListItem | null>(null)
   const firstLoad = useRef(true)
 
   const params = useMemo(
@@ -146,6 +147,18 @@ export function LeadsContainer({ initial }: { initial: LeadListPage }) {
 
   const convertDefaults = useMemo(() => (converting ? leadToClientDefaults(converting) : null), [converting])
 
+  const confirmLink = () => {
+    const lead = linking
+    setLinking(null)
+    const suggestion = lead?.clientSuggestion
+    if (!lead || !suggestion) return
+    void runOnLead(
+      lead.id,
+      () => convertLead({ leadId: lead.id, clientId: suggestion.id }),
+      `Lead vinculado a ${suggestion.fullName}`
+    )
+  }
+
   const onClientCreated = (clientId: string) => {
     const lead = converting
     if (!lead) return
@@ -201,6 +214,7 @@ export function LeadsContainer({ initial }: { initial: LeadListPage }) {
               )
             }
             onConvert={setConverting}
+            onLinkSuggestion={setLinking}
             onDelete={setDeleting}
           />
         )}
@@ -229,6 +243,23 @@ export function LeadsContainer({ initial }: { initial: LeadListPage }) {
         redirectOnCreate={false}
         onClientCreated={(client) => onClientCreated(client.id)}
       />
+
+      <AlertDialog open={linking !== null} onOpenChange={(open) => !open && setLinking(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>¿Vincular a {linking?.clientSuggestion?.fullName}?</AlertDialogTitle>
+            <AlertDialogDescription>
+              El número {linking?.phoneE164} quedará asociado a este cliente y el lead pasará a convertido.
+              Confirmá que quien escribe es el cliente o lo representa: un familiar puede compartir la
+              cédula de otra persona.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancelar</AlertDialogCancel>
+            <AlertDialogAction onClick={confirmLink}>Vincular</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <AlertDialog open={deleting !== null} onOpenChange={(open) => !open && setDeleting(null)}>
         <AlertDialogContent>

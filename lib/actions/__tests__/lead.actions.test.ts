@@ -8,7 +8,7 @@ const { prismaMock, authMock, hasWhatsAppAccessMock, contactsMock } = vi.hoisted
   },
   authMock: vi.fn(),
   hasWhatsAppAccessMock: vi.fn(),
-  contactsMock: { linkContactToClient: vi.fn(), removeLead: vi.fn() },
+  contactsMock: { linkContactToClient: vi.fn(), removeLead: vi.fn(), suggestClientsForLeads: vi.fn() },
 }))
 
 vi.mock('@/lib/db/prisma', () => ({ default: prismaMock }))
@@ -53,6 +53,7 @@ beforeEach(() => {
   prismaMock.conversation.updateMany.mockResolvedValue({ count: 1 })
   contactsMock.linkContactToClient.mockResolvedValue({ ok: true })
   contactsMock.removeLead.mockResolvedValue(undefined)
+  contactsMock.suggestClientsForLeads.mockResolvedValue(new Map())
 })
 
 const actions = {
@@ -89,6 +90,33 @@ describe('listLeads', () => {
     expect(r.data?.items).toHaveLength(2)
     expect(r.data?.nextCursor).toBe('l2')
     expect(r.data?.items[0].createdAt).toBe('2026-10-20T10:00:00.000Z')
+  })
+
+  it('adds the suggested existing client of each open lead, from the phone-book name and the lead data', async () => {
+    const suggestion = { id: CLIENT, fullName: 'Luisa Arango', identificationNumber: '1037626440', source: 'PHONE_BOOK' }
+    prismaMock.lead.findMany.mockResolvedValue([
+      leadRow({ contact: { phoneBookName: 'Ana / LUISA CC 1037626440' } }),
+      leadRow({ id: 'l2', status: 'CONVERTED', contact: { phoneBookName: 'Pedro CC 43123456' } }),
+    ])
+    contactsMock.suggestClientsForLeads.mockResolvedValue(new Map([[LEAD, suggestion]]))
+
+    const r = await listLeads({})
+
+    expect(contactsMock.suggestClientsForLeads).toHaveBeenCalledWith([
+      { id: LEAD, phoneE164: '+573001234567', phoneBookName: 'Ana / LUISA CC 1037626440', identificationNumber: null },
+    ])
+    expect(r.data?.items[0].clientSuggestion).toEqual(suggestion)
+    expect(r.data?.items[1].clientSuggestion).toBeNull()
+    expect(contactsMock.linkContactToClient).not.toHaveBeenCalled()
+  })
+
+  it('still lists the leads when the suggestions fail', async () => {
+    contactsMock.suggestClientsForLeads.mockRejectedValue(new Error('db'))
+
+    const r = await listLeads({})
+
+    expect(r.success).toBe(true)
+    expect(r.data?.items[0].clientSuggestion).toBeNull()
   })
 
   it('filters by status and by name or phone digits', async () => {
