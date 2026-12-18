@@ -24,7 +24,15 @@ vi.mock('@/lib/ai/limits', async (importOriginal) => ({
   spentTodayUsd: spentTodayMock,
 }))
 
-import { getAiLimitSettings, getAiSettings, getUsageSummary, setAiEnabled, updateAiLimitSettings } from '../whatsapp.actions'
+import {
+  getAiLimitSettings,
+  getAiSettings,
+  getAiTestSettings,
+  getUsageSummary,
+  setAiEnabled,
+  updateAiLimitSettings,
+  updateAiTestSettings,
+} from '../whatsapp.actions'
 
 const UPDATED_AT = new Date('2026-10-20T15:00:00.000Z')
 
@@ -405,6 +413,54 @@ describe('updateAiLimitSettings (S1-S3)', () => {
     const r = await updateAiLimitSettings(input)
 
     expect(r.success).toBe(false)
+    expect(prismaMock.whatsAppSettings.upsert).not.toHaveBeenCalled()
+  })
+})
+
+describe('AI test numbers (only these numbers get AI while test mode is on)', () => {
+  it('gives a SUPER_ADMIN the test mode and the numbers', async () => {
+    prismaMock.whatsAppSettings.findUnique.mockResolvedValue({ aiTestMode: false, aiTestNumbers: ['573104445566'] })
+
+    await expect(getAiTestSettings()).resolves.toEqual({ success: true, data: { testMode: false, numbers: ['573104445566'] } })
+  })
+
+  it('shows test mode on with no numbers when nothing was saved (fail closed)', async () => {
+    prismaMock.whatsAppSettings.findUnique.mockResolvedValue(null)
+
+    await expect(getAiTestSettings()).resolves.toEqual({ success: true, data: { testMode: true, numbers: [] } })
+  })
+
+  it('saves normalized, de-duplicated numbers (a 10-digit number gets 57) and who changed them', async () => {
+    prismaMock.whatsAppSettings.upsert.mockResolvedValue({})
+
+    const r = await updateAiTestSettings({ testMode: true, numbers: ['+57 310 444 5566', '3104445566', ' ', '573001112233'] })
+
+    const data = { aiTestMode: true, aiTestNumbers: ['573104445566', '573001112233'], updatedById: 'admin-1' }
+    expect(prismaMock.whatsAppSettings.upsert).toHaveBeenCalledWith({
+      where: { id: 'singleton' },
+      create: { id: 'singleton', ...data },
+      update: data,
+    })
+    // The saved (normalized) values come back so the form shows what the gate will compare.
+    expect(r).toEqual({
+      success: true,
+      message: 'Números de prueba guardados',
+      data: { testMode: true, numbers: ['573104445566', '573001112233'] },
+    })
+  })
+
+  it('rejects an invalid number and saves nothing', async () => {
+    const r = await updateAiTestSettings({ testMode: true, numbers: ['abc12'] })
+
+    expect(r).toEqual({ success: false, error: 'Número inválido: abc12' })
+    expect(prismaMock.whatsAppSettings.upsert).not.toHaveBeenCalled()
+  })
+
+  it('denies anyone but a SUPER_ADMIN and touches nothing', async () => {
+    asManager()
+
+    expect((await getAiTestSettings()).success).toBe(false)
+    expect((await updateAiTestSettings({ testMode: false, numbers: [] })).success).toBe(false)
     expect(prismaMock.whatsAppSettings.upsert).not.toHaveBeenCalled()
   })
 })

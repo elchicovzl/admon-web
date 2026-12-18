@@ -613,7 +613,12 @@ Estados: `AI`, `HUMAN`, `ESCALATED`, `CLOSED`. La lógica pura vive en
 - `aiPaused` (`setConversationAiPaused`) es ortogonal al estado: no cambia `status` ni
   `stateVersion`, se audita como `AI_PAUSED` / `AI_RESUMED`. Una conversación `AI` pausada
   no agenda turnos y se comporta como `HUMAN` para las respuestas.
-- IA efectiva = `WHATSAPP_AI_ENABLED` y `WhatsAppSettings.aiEnabled` y no `aiPaused`.
+- IA efectiva = `WHATSAPP_AI_ENABLED` y `WhatsAppSettings.aiEnabled` y no `aiPaused`, y además, con el
+  modo prueba activo (`aiTestMode`, true por defecto), que el `waId` del contacto esté en `aiTestNumbers`
+  (`isAiEnabledForContact` / `isAiEnabledForConversation` en `lib/whatsapp/transitions.ts`). Lo usan el
+  primer contacto, el INBOUND, `runAiTurn` y `commit.ts` (bajo el lock). `isOutsideAiTestList` bloquea
+  "Devolver a IA" y "Reabrir con IA". Se edita en Configuración (`getAiTestSettings` /
+  `updateAiTestSettings`, SUPER_ADMIN; un número de 10 dígitos recibe el 57).
 - Interruptor global (PR3.7): `setAiEnabled({ enabled })` escribe `WhatsAppSettings.aiEnabled`
   (fila `singleton`, con `updatedById`). Solo SUPER_ADMIN activo, leído de la base con
   `requireWhatsAppSuperAdmin()` (`lib/whatsapp/access.ts`), no del JWT. `getAiSettings()` lo

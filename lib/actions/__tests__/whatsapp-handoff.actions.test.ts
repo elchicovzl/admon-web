@@ -8,7 +8,7 @@ const { prismaMock, authMock, hasWhatsAppAccessMock, transitionsMock, contactsMo
   },
   authMock: vi.fn(),
   hasWhatsAppAccessMock: vi.fn(),
-  transitionsMock: { applyTransition: vi.fn(), setConversationAiPaused: vi.fn() },
+  transitionsMock: { applyTransition: vi.fn(), setConversationAiPaused: vi.fn(), isOutsideAiTestList: vi.fn() },
   contactsMock: {
     linkContactToClient: vi.fn(),
     unlinkContactFromClient: vi.fn(),
@@ -89,6 +89,7 @@ beforeEach(() => {
   prismaMock.conversation.update.mockResolvedValue({})
   transitionsMock.applyTransition.mockResolvedValue(ok())
   transitionsMock.setConversationAiPaused.mockResolvedValue({ ok: true, changed: true })
+  transitionsMock.isOutsideAiTestList.mockResolvedValue(false)
   contactsMock.linkContactToClient.mockResolvedValue({ ok: true })
   contactsMock.unlinkContactFromClient.mockResolvedValue({ lead: { id: 'l1' }, created: true })
   contactsMock.confirmContactAsUnknown.mockResolvedValue({ lead: { id: 'l1' }, created: true })
@@ -160,6 +161,22 @@ describe('state actions', () => {
       actor: 'USER',
       actorUserId: 'u1',
     })
+  })
+
+  it('in AI test mode, refuses to hand a number outside the list to the AI (return or reopen), but reopens it with a person', async () => {
+    transitionsMock.isOutsideAiTestList.mockResolvedValue(true)
+    const refusal = {
+      success: false,
+      error: 'La IA está en modo prueba y este número no está en la lista de números de prueba (Configuración).',
+    }
+
+    expect(await returnToAi({ conversationId: CONV })).toEqual(refusal)
+    expect(await reopenConversation({ conversationId: CONV, target: 'AI' })).toEqual(refusal)
+    expect(transitionsMock.applyTransition).not.toHaveBeenCalled()
+    expect(transitionsMock.isOutsideAiTestList).toHaveBeenCalledWith(CONV)
+
+    await reopenConversation({ conversationId: CONV, target: 'HUMAN' })
+    expect(transitionsMock.applyTransition).toHaveBeenCalledWith(expect.objectContaining({ event: 'REOPEN', target: 'HUMAN' }))
   })
 
   it('closeConversation passes an optional trimmed reason', async () => {

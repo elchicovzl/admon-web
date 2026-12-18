@@ -6,7 +6,7 @@ import { getNotifyPort } from "@/lib/notifications/port"
 import { scheduleAiTurnFor } from "./ai-turn-port"
 import { ensureLead, resolveContact } from "./contacts"
 import { transition } from "./state-machine"
-import { applyTransition, isAiGloballyEnabled } from "./transitions"
+import { applyTransition, isAiEnabledForContact } from "./transitions"
 import { asRecord, isUniqueViolation, parseTimestamp } from "./utils"
 
 export interface ParsedInboundMessage {
@@ -143,7 +143,7 @@ export async function getOrCreateConversation(
   let status = origin.status
   let auditEvent = origin.event
   if (!status || !auditEvent) {
-    const first = transition(null, "INBOUND", { aiEffective: await isAiGloballyEnabled() })
+    const first = transition(null, "INBOUND", { aiEffective: await isAiEnabledForContact(contact.waId) })
     if (!first.ok) throw new Error(first.message)
     status ??= first.to as "AI" | "HUMAN"
     auditEvent ??= first.auditEvent
@@ -209,7 +209,7 @@ export async function processInboundMessage(payload: unknown, receivedAt: Date =
   let scheduleAiTurn = false
   if (!stored) {
     try {
-      const persisted = await persistMessage(conversation, message)
+      const persisted = await persistMessage(conversation, message, contact.waId)
       stored = persisted
       notifyActivity = persisted.notifyActivity
       scheduleAiTurn = persisted.scheduleAiTurn
@@ -260,11 +260,12 @@ function findStoredMessage(wamid: string) {
   })
 }
 
-async function persistMessage(conversation: Conversation, message: ParsedInboundMessage) {
+async function persistMessage(conversation: Conversation, message: ParsedInboundMessage, waId: string | null) {
   const ts = message.timestamp
   // Resolved before the transaction opens: reading it inside would take a second pooled
-  // connection per inbound message while the transaction holds the first.
-  const globalAi = await isAiGloballyEnabled()
+  // connection per inbound message while the transaction holds the first. In AI test mode only
+  // the listed numbers are eligible.
+  const globalAi = await isAiEnabledForContact(waId)
   return prisma.$transaction(async (tx) => {
     // INBOUND is a real transition: a CLOSED conversation reopens (CH-2, CH-11) inside this
     // transaction, so the reopen and the message it carries commit together or not at all.

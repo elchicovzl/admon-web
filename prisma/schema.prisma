@@ -2055,6 +2055,10 @@ model WhatsAppSettings {
   maxConsecutiveFailures Int?
   // Added to AI_FORBIDDEN_TOPICS.
   forbiddenTopics        String[] @default([])
+  // AI test mode: while on, the AI only answers the contacts whose wa_id is in aiTestNumbers.
+  // On by default (fail closed): turning the AI on never reaches real customers by surprise.
+  aiTestMode             Boolean  @default(true)
+  aiTestNumbers          String[] @default([])
   // Coexistence onboarding (Embedded Signup) of the existing WhatsApp Business app number.
   coexistenceWabaId          String?
   coexistencePhoneNumberId   String?

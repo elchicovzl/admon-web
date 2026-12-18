@@ -186,7 +186,18 @@ export const updateAiLimitSettingsSchema = z.object({
     .max(FORBIDDEN_TOPICS_MAX, `Máximo ${FORBIDDEN_TOPICS_MAX} temas prohibidos`),
 })
 
+export const AI_TEST_NUMBERS_MAX = 50
+
+/** AI test mode (SUPER_ADMIN): numbers are free-form here and normalized by the action. */
+export const updateAiTestSettingsSchema = z.object({
+  testMode: z.boolean({ invalid_type_error: 'Modo de prueba inválido' }),
+  numbers: z
+    .array(z.string().max(40, 'Número demasiado largo'))
+    .max(AI_TEST_NUMBERS_MAX, `Máximo ${AI_TEST_NUMBERS_MAX} números de prueba`),
+})
+
 export type UpdateAiLimitSettingsInput = z.input<typeof updateAiLimitSettingsSchema>
+export type UpdateAiTestSettingsInput = z.input<typeof updateAiTestSettingsSchema>
 export type SetAiEnabledInput = z.input<typeof setAiEnabledSchema>
 export type GetUsageSummaryInput = z.input<typeof getUsageSummarySchema>
 export type GetClientConversationsInput = z.input<typeof getClientConversationsSchema>

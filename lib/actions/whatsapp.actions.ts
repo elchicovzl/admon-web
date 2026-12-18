@@ -7,6 +7,7 @@ import { requireWhatsAppAuth, requireWhatsAppSuperAdmin } from '@/lib/whatsapp/a
 import { getAiConfig } from '@/lib/config/runtime-config'
 import { normalizeTopics, spentTodayUsd } from '@/lib/ai/limits'
 import { presignGet } from '@/lib/storage/r2'
+import { DEFAULT_PHONE_COUNTRY, normalizeWaId } from '@/lib/utils/phone'
 import {
   closeConversationSchema,
   conversationActionSchema,
@@ -25,6 +26,7 @@ import {
   sendTemplateSchema,
   setAiEnabledSchema,
   updateAiLimitSettingsSchema,
+  updateAiTestSettingsSchema,
   setConversationAiPausedSchema,
   type CloseConversationInput,
   type ConversationActionInput,
@@ -41,10 +43,12 @@ import {
   type SendTemplateInput,
   type SetAiEnabledInput,
   type UpdateAiLimitSettingsInput,
+  type UpdateAiTestSettingsInput,
   type SetConversationAiPausedInput,
 } from '@/lib/validations/whatsapp.schema'
 import type {
   AiLimitSettings,
+  AiTestSettings,
   AiSettings,
   AiUsageCounters,
   AiUsageDay,
@@ -69,6 +73,7 @@ import { buildConversationSearchSql } from '@/lib/whatsapp/search'
 import { buildClientLinkSearchSql } from '@/lib/whatsapp/client-search'
 import {
   applyTransition,
+  isOutsideAiTestList,
   setConversationAiPaused as setAiPaused,
   type TransitionInput,
   type TransitionOutcome,
@@ -541,6 +546,9 @@ export async function takeConversation(input: ConversationActionInput): Promise<
   })
 }
 
+const AI_TEST_MODE_REFUSAL =
+  'La IA está en modo prueba y este número no está en la lista de números de prueba (Configuración).'
+
 /** Manual hand-back to the AI only (CH-6): the actor is audited and the backlog is skipped. */
 export async function returnToAi(input: ConversationActionInput): Promise<ActionResponse<ConversationSummary>> {
   return guarded('returnToAi', async () => {
@@ -548,6 +556,9 @@ export async function returnToAi(input: ConversationActionInput): Promise<Action
     if (!authCheck.authorized) return { success: false, error: authCheck.error }
     const parsed = conversationActionSchema.safeParse(input)
     if (!parsed.success) return validationError(parsed.error.issues)
+
+    // AI test mode: a number outside the list never goes to the AI, not even by hand.
+    if (await isOutsideAiTestList(parsed.data.conversationId)) return { success: false, error: AI_TEST_MODE_REFUSAL }
 
     return runTransition({
       conversationId: parsed.data.conversationId,
@@ -579,6 +590,7 @@ export async function reopenConversation(
     const parsed = reopenConversationSchema.safeParse(input)
     if (!parsed.success) return validationError(parsed.error.issues)
     const { conversationId, target } = parsed.data
+    if (target === 'AI' && (await isOutsideAiTestList(conversationId))) return { success: false, error: AI_TEST_MODE_REFUSAL }
 
     return runTransition({ conversationId, event: 'REOPEN', actorUserId: authCheck.userId, target })
   })
@@ -952,5 +964,51 @@ export async function updateAiLimitSettings(input: UpdateAiLimitSettingsInput): 
     }
     await prisma.whatsAppSettings.upsert({ where: { id: 'singleton' }, create: { id: 'singleton', ...data }, update: data })
     return { success: true, message: 'Límites de IA guardados' }
+  })
+}
+
+/**
+ * AI test mode (SUPER_ADMIN). While on, the AI only answers these numbers. A row never saved
+ * reads as test mode on with no numbers: the same fail-closed default the gate applies.
+ */
+export async function getAiTestSettings(): Promise<ActionResponse<AiTestSettings>> {
+  return guarded('getAiTestSettings', async () => {
+    const authCheck = await requireWhatsAppSuperAdmin()
+    if (!authCheck.authorized) return { success: false, error: authCheck.error }
+
+    const row = await prisma.whatsAppSettings.findUnique({
+      where: { id: 'singleton' },
+      select: { aiTestMode: true, aiTestNumbers: true },
+    })
+    return { success: true, data: { testMode: row?.aiTestMode !== false, numbers: row?.aiTestNumbers ?? [] } }
+  })
+}
+
+/** A test number as the gate compares it: digits with country code; 10 digits get the default one. */
+function toTestWaId(value: string): string | null {
+  const digits = value.replace(/\D/g, '')
+  return normalizeWaId(digits.length === 10 ? `${DEFAULT_PHONE_COUNTRY.dialCode}${digits}` : digits)
+}
+
+/** Saves the AI test mode and its numbers (SUPER_ADMIN). Applies to the next message, no deploy. */
+export async function updateAiTestSettings(input: UpdateAiTestSettingsInput): Promise<ActionResponse<AiTestSettings>> {
+  return guarded('updateAiTestSettings', async () => {
+    const authCheck = await requireWhatsAppSuperAdmin()
+    if (!authCheck.authorized) return { success: false, error: authCheck.error }
+    const parsed = updateAiTestSettingsSchema.safeParse(input)
+    if (!parsed.success) return validationError(parsed.error.issues)
+
+    const numbers: string[] = []
+    for (const raw of parsed.data.numbers) {
+      if (!raw.trim()) continue
+      const waId = toTestWaId(raw)
+      if (!waId) return { success: false, error: `Número inválido: ${raw.trim()}` }
+      if (!numbers.includes(waId)) numbers.push(waId)
+    }
+
+    const data = { aiTestMode: parsed.data.testMode, aiTestNumbers: numbers, updatedById: authCheck.userId }
+    await prisma.whatsAppSettings.upsert({ where: { id: 'singleton' }, create: { id: 'singleton', ...data }, update: data })
+    // The normalized values go back so the form shows exactly what the gate compares.
+    return { success: true, message: 'Números de prueba guardados', data: { testMode: parsed.data.testMode, numbers } }
   })
 }

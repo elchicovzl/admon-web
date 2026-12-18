@@ -8,7 +8,7 @@ interface Row {
   [key: string]: unknown
 }
 
-const m = vi.hoisted(() => ({ settingsFindUnique: vi.fn() }))
+const m = vi.hoisted(() => ({ settingsFindUnique: vi.fn(), conversationLookup: vi.fn() }))
 
 // In-memory conversation + audit table so version races behave like the real database.
 const db = vi.hoisted(() => ({
@@ -59,6 +59,7 @@ const tx = {
 vi.mock("@/lib/db/prisma", () => ({
   default: {
     whatsAppSettings: { findUnique: m.settingsFindUnique },
+    conversation: { findUnique: m.conversationLookup },
     $transaction: (fn: (client: typeof tx) => unknown) => fn(tx),
   },
 }))
@@ -66,6 +67,9 @@ vi.mock("@/lib/db/prisma", () => ({
 import {
   applyTransition,
   applyTransitionForPort,
+  isAiEnabledForContact,
+  isAiEnabledForConversation,
+  isOutsideAiTestList,
   isAiGloballyEnabled,
   setConversationAiPaused,
 } from "../transitions"
@@ -90,7 +94,9 @@ beforeEach(() => {
   vi.unstubAllEnvs()
   db.events = []
   db.barrier = null
-  m.settingsFindUnique.mockResolvedValue({ aiEnabled: true })
+  // Test mode off: these tests cover the state machine; test mode has its own block below.
+  m.settingsFindUnique.mockResolvedValue({ aiEnabled: true, aiTestMode: false, aiTestNumbers: [] })
+  m.conversationLookup.mockResolvedValue({ contact: { waId: "573001234567" } })
   vi.stubEnv("WHATSAPP_AI_ENABLED", "true")
   seed()
 })
@@ -312,7 +318,7 @@ describe("applyTransition", () => {
       const inner = {
         conversation: { findUnique: vi.fn().mockResolvedValue({ status: "HUMAN", stateVersion: 1, aiPaused: false }), updateMany: vi.fn() },
         conversationEvent: { create: vi.fn() },
-        whatsAppSettings: { findUnique: vi.fn().mockResolvedValue({ aiEnabled: true }) },
+        whatsAppSettings: { findUnique: vi.fn().mockResolvedValue({ aiEnabled: true, aiTestMode: false, aiTestNumbers: [] }) },
       }
 
       const outcome = await applyTransition(
@@ -329,9 +335,12 @@ describe("applyTransition", () => {
   describe("AI eligibility lookup uses no extra connection", () => {
     it("reads the settings through the caller's transaction, not the global client", async () => {
       const inner = {
-        conversation: { findUnique: vi.fn().mockResolvedValue({ status: "HUMAN", stateVersion: 1, aiPaused: false }), updateMany: vi.fn() },
+        conversation: {
+          findUnique: vi.fn().mockResolvedValue({ status: "HUMAN", stateVersion: 1, aiPaused: false, contact: { waId: "573001234567" } }),
+          updateMany: vi.fn(),
+        },
         conversationEvent: { create: vi.fn() },
-        whatsAppSettings: { findUnique: vi.fn().mockResolvedValue({ aiEnabled: true }) },
+        whatsAppSettings: { findUnique: vi.fn().mockResolvedValue({ aiEnabled: true, aiTestMode: false, aiTestNumbers: [] }) },
       }
 
       await applyTransition({ conversationId: "conv-1", event: "INBOUND", actor: "CLIENT" }, { db: inner as never })
@@ -499,5 +508,88 @@ describe("isAiGloballyEnabled", () => {
     vi.stubEnv("WHATSAPP_AI_ENABLED", "true")
     m.settingsFindUnique.mockResolvedValue(null)
     await expect(isAiGloballyEnabled()).resolves.toBe(false)
+  })
+})
+
+describe("AI test mode (only the listed test numbers get AI)", () => {
+  const TEST = "573104445566"
+  const OTHER = "573009998877"
+
+  it("answers only the listed numbers while test mode is on", async () => {
+    m.settingsFindUnique.mockResolvedValue({ aiEnabled: true, aiTestMode: true, aiTestNumbers: [TEST] })
+
+    await expect(isAiEnabledForContact(TEST)).resolves.toBe(true)
+    await expect(isAiEnabledForContact(OTHER)).resolves.toBe(false)
+    await expect(isAiEnabledForContact(null)).resolves.toBe(false) // username contact without phone
+  })
+
+  it("fails closed: an empty list, or a settings row without the test-mode field, answers nobody", async () => {
+    m.settingsFindUnique.mockResolvedValue({ aiEnabled: true, aiTestMode: true, aiTestNumbers: [] })
+    await expect(isAiEnabledForContact(TEST)).resolves.toBe(false)
+
+    m.settingsFindUnique.mockResolvedValue({ aiEnabled: true })
+    await expect(isAiEnabledForContact(TEST)).resolves.toBe(false)
+  })
+
+  it("answers everyone when test mode is off, and nobody when the AI is off", async () => {
+    m.settingsFindUnique.mockResolvedValue({ aiEnabled: true, aiTestMode: false, aiTestNumbers: [] })
+    await expect(isAiEnabledForContact(OTHER)).resolves.toBe(true)
+
+    m.settingsFindUnique.mockResolvedValue({ aiEnabled: false, aiTestMode: true, aiTestNumbers: [TEST] })
+    await expect(isAiEnabledForContact(TEST)).resolves.toBe(false)
+
+    vi.stubEnv("WHATSAPP_AI_ENABLED", "false")
+    m.settingsFindUnique.mockResolvedValue({ aiEnabled: true, aiTestMode: false, aiTestNumbers: [] })
+    await expect(isAiEnabledForContact(OTHER)).resolves.toBe(false)
+  })
+
+  it("resolves a conversation through its contact's phone, on the given client", async () => {
+    m.settingsFindUnique.mockResolvedValue({ aiEnabled: true, aiTestMode: true, aiTestNumbers: [TEST] })
+    m.conversationLookup.mockResolvedValueOnce({ contact: { waId: TEST } }).mockResolvedValueOnce({ contact: { waId: OTHER } }).mockResolvedValueOnce(null)
+
+    await expect(isAiEnabledForConversation("conv-test")).resolves.toBe(true)
+    await expect(isAiEnabledForConversation("conv-other")).resolves.toBe(false)
+    await expect(isAiEnabledForConversation("missing")).resolves.toBe(false)
+    expect(m.conversationLookup).toHaveBeenCalledWith({ where: { id: "conv-test" }, select: { contact: { select: { waId: true } } } })
+  })
+
+  it("an inbound from a number outside the list starts HUMAN and schedules no AI turn", async () => {
+    m.settingsFindUnique.mockResolvedValue({ aiEnabled: true, aiTestMode: true, aiTestNumbers: [TEST] })
+    m.conversationLookup.mockResolvedValue({ contact: { waId: OTHER } })
+    seed({ status: "CLOSED" })
+
+    const outcome = await applyTransition({ conversationId: "conv-1", event: "INBOUND", actor: "CLIENT" })
+
+    expect(outcome).toMatchObject({ ok: true, to: "HUMAN", scheduleAiTurn: false })
+  })
+
+  it("tells whether test mode keeps a conversation away from the AI (for manual hand-backs)", async () => {
+    m.conversationLookup.mockResolvedValue({ contact: { waId: OTHER } })
+    m.settingsFindUnique.mockResolvedValue({ aiEnabled: false, aiTestMode: true, aiTestNumbers: [TEST] })
+    await expect(isOutsideAiTestList("conv-1")).resolves.toBe(true)
+
+    m.settingsFindUnique.mockResolvedValue(null) // never saved: test mode on by default
+    await expect(isOutsideAiTestList("conv-1")).resolves.toBe(true)
+
+    m.settingsFindUnique.mockResolvedValue({ aiEnabled: true, aiTestMode: false, aiTestNumbers: [] })
+    await expect(isOutsideAiTestList("conv-1")).resolves.toBe(false)
+
+    m.settingsFindUnique.mockResolvedValue({ aiEnabled: true, aiTestMode: true, aiTestNumbers: [TEST] })
+    m.conversationLookup.mockResolvedValue({ contact: { waId: TEST } })
+    await expect(isOutsideAiTestList("conv-1")).resolves.toBe(false)
+
+    // A missing conversation is left to the transition, which reports "not found".
+    m.conversationLookup.mockResolvedValue(null)
+    await expect(isOutsideAiTestList("missing")).resolves.toBe(false)
+  })
+
+  it("an inbound from a listed number reopens with the AI", async () => {
+    m.settingsFindUnique.mockResolvedValue({ aiEnabled: true, aiTestMode: true, aiTestNumbers: [TEST] })
+    m.conversationLookup.mockResolvedValue({ contact: { waId: TEST } })
+    seed({ status: "CLOSED" })
+
+    const outcome = await applyTransition({ conversationId: "conv-1", event: "INBOUND", actor: "CLIENT" })
+
+    expect(outcome).toMatchObject({ ok: true, to: "AI", scheduleAiTurn: true })
   })
 })

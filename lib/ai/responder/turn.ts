@@ -7,7 +7,7 @@ import { retrieveKnowledge } from "@/lib/knowledge/retrieve"
 import { getObjectBytes } from "@/lib/storage/r2"
 import { isBusinessHours, nextBusinessSlot } from "@/lib/whatsapp/business-hours"
 import { applyIdentityDocument, type IdentityDocument } from "@/lib/whatsapp/identity-document"
-import { isAiGloballyEnabled } from "@/lib/whatsapp/transitions"
+import { isAiEnabledForConversation } from "@/lib/whatsapp/transitions"
 import { commitAiEscalation, commitAiReply, type TurnSnapshot } from "./commit"
 import { siteUrlFrom } from "./consent"
 import { decideDebounce } from "./debounce"
@@ -171,7 +171,8 @@ async function buildUserParts(pending: PendingMessage[]): Promise<{ parts: UserP
 export async function runAiTurn(job: TurnJob, deps: { now?: () => Date } = {}): Promise<TurnOutcome> {
   const now = (deps.now ?? (() => new Date()))()
   const config = getAiConfig()
-  const globalAi = await isAiGloballyEnabled()
+  // Global switches plus the AI test list: a number outside the list never gets a turn.
+  const globalAi = await isAiEnabledForConversation(job.conversationId)
   if (!globalAi) return { status: "SKIPPED", reason: "AI_OFF" }
 
   const conversation = await prisma.conversation.findUnique({
