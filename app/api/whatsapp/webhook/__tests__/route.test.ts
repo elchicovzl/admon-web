@@ -171,7 +171,8 @@ describe("POST storage and enqueue (S-WC-4, S-WC-5)", () => {
     const queuedIds = send.mock.calls.map((call) => call[1].eventId)
     expect(queuedIds).toEqual(arg.data.map((row: { id: string }) => row.id))
     expect(send.mock.calls[0][0]).toBe("wa.event.process")
-    expect(send.mock.calls[0][2]).toMatchObject({ singletonKey: queuedIds[0] })
+    // Both together: a singletonSeconds slot without a per-event key would throttle the whole queue.
+    expect(send.mock.calls[0][2]).toMatchObject({ singletonKey: queuedIds[0], singletonSeconds: 300 })
   })
 
   it("answers 200 twice for a duplicate delivery and enqueues only once", async () => {

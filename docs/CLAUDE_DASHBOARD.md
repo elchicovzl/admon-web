@@ -544,7 +544,9 @@ puede ser una Server Action. Reglas:
   `UPDATE whatsapp_webhook_events SET "processedAt" = NULL, attempts = 0 WHERE kind = 'ECHO'`.
   El barrendero ignora eventos con 12 o más intentos (los registra como conteo); siguen
   guardados para reprocesarlos a mano. Cada minuto también crea los leads que fallaron tras
-  guardarse el mensaje (contacto sin cliente, con conversación y sin lead): cada fallo suma
+  guardarse el mensaje (contacto sin cliente, sin lead, cuya conversación recibió un mensaje
+  en vivo: `lastInboundAt` no nulo; el historial de Coexistence y los chats que el negocio
+  inició desde el teléfono nunca crean lead): cada fallo suma
   `leadRecoveryAttempts`, se reintenta tras 15 min y como máximo 5 veces (un contacto que
   falla siempre no bloquea el lote de 50). Un lead eliminado a propósito se borra con
   `removeLead` (marca `leadSuppressed`) para que ni el barrido ni un mensaje nuevo lo
@@ -672,6 +674,7 @@ Si el cliente activó el nombre de usuario de WhatsApp, Meta puede mandar sus me
 - **Responder**: si el contacto no tiene teléfono, `cloud-api.ts` envía con `recipient: <userId>` en vez de `to` (`addressee`).
 - **Bandeja**: nombre del cliente → nombre de agenda → nombre de perfil → `@username` → "Usuario de WhatsApp"; el "teléfono" muestra `@username` o "Número oculto".
 - **Reprocesar** eventos guardados (por ejemplo, tras un deploy): poner `processedAt = NULL` y `attempts = 0` en `whatsapp_webhook_events`; el sweeper (cada minuto) los vuelve a encolar. Todo es idempotente por `wamid`.
+- **Cola `wa.event.process`**: es `standard`, donde pg-boss ignora un `singletonKey` solo; por eso cada envío lleva además `singletonSeconds: 300` (como mucho un job por evento cada 5 min: un evento recién reseteado puede tardar hasta 5 min en volver a encolarse). El worker toma lotes de 20; si un evento del lote falla, el resto se procesa igual y el error se relanza al final para el reintento.
 
 ### Notificaciones de WhatsApp (solo en la app, sin email)
 

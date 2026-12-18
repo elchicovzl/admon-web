@@ -120,6 +120,24 @@ describe("handleSweepJobs", () => {
   })
 })
 
+describe("handleEventJobs batches", () => {
+  it("processes the rest of a batch after one event fails, then rethrows the failure for retry", async () => {
+    const second = { id: "j2", name: "wa.event.process", data: { eventId: "e2" } } as never
+    findUnique.mockImplementation(async ({ where }: { where: { id: string } }) => ({ ...event, id: where.id }))
+    const processor = vi.fn(async (stored: { id: string }) => {
+      if (stored.id === "e1") throw new Error("boom")
+    })
+    setEventProcessor(processor)
+
+    await expect(handleEventJobs([job, second])).rejects.toThrow("boom")
+
+    expect(processor).toHaveBeenCalledTimes(2)
+    const processed = update.mock.calls.filter((call) => "processedAt" in call[0].data).map((call) => call[0].where.id)
+    expect(processed).toEqual(["e2"])
+    expect(update.mock.calls.find((call) => call[0].where.id === "e1" && "lastError" in call[0].data)?.[0].data.lastError).toBe("Error: boom")
+  })
+})
+
 describe("registerWhatsAppWorkers", () => {
   it("registers the process and sweep handlers once, even if called twice", () => {
     registerWhatsAppWorkers()
@@ -132,6 +150,13 @@ describe("registerWhatsAppWorkers", () => {
       "wa.media.download",
       "wa.message.send",
     ])
+  })
+
+  it("fetches wa.event.process jobs in batches so a backlog drains faster than one job per poll", () => {
+    registerWhatsAppWorkers()
+
+    const worker = getRegisteredWorkers().find((registered) => registered.queue === "wa.event.process")
+    expect(worker?.options).toEqual({ batchSize: 20 })
   })
 
   it("installs the real event processor so stored events are processed (S-WC-9 path)", async () => {
