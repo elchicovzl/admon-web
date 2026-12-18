@@ -20,6 +20,7 @@ import type { ApplyTransition } from "./transition-port"
  */
 
 type SettingsDb = Pick<Prisma.TransactionClient, "whatsAppSettings">
+type GateDb = Pick<Prisma.TransactionClient, "whatsAppSettings" | "conversation">
 type Db = Pick<Prisma.TransactionClient, "conversation" | "conversationEvent"> & SettingsDb
 
 /** One optimistic retry after losing the version race. */
@@ -42,7 +43,7 @@ export interface TransitionOptions {
   /** Run inside the caller's transaction instead of opening one (inbound persistence). */
   db?: Db
   /**
-   * Pre-resolved global AI eligibility (see `isAiGloballyEnabled`). Callers that already hold
+   * Pre-resolved AI eligibility of this conversation (see `isAiEnabledForConversation`). Callers that already hold
    * a transaction read it BEFORE opening the transaction, so the settings lookup never takes a
    * second pooled connection while the first one is pinned.
    */
@@ -74,6 +75,47 @@ export async function isAiGloballyEnabled(db: SettingsDb = prisma): Promise<bool
     select: { aiEnabled: true },
   })
   return settings?.aiEnabled === true
+}
+
+/**
+ * AI eligibility of one contact: the global switches, then the test mode. While test mode is on
+ * (the default) only the wa_ids in `aiTestNumbers` get the AI. It fails closed: a settings row
+ * without the field, an empty list or a contact without phone (username) answers nobody.
+ */
+export async function isAiEnabledForContact(waId: string | null | undefined, db: SettingsDb = prisma): Promise<boolean> {
+  if (process.env.WHATSAPP_AI_ENABLED?.trim() !== "true") return false
+  const settings = await db.whatsAppSettings.findUnique({
+    where: { id: "singleton" },
+    select: { aiEnabled: true, aiTestMode: true, aiTestNumbers: true },
+  })
+  if (settings?.aiEnabled !== true) return false
+  if (settings.aiTestMode === false) return true
+  return Boolean(waId) && (settings.aiTestNumbers ?? []).includes(waId as string)
+}
+
+/** `isAiEnabledForContact` for the contact of a conversation; a missing conversation gets no AI. */
+export async function isAiEnabledForConversation(conversationId: string, db: GateDb = prisma): Promise<boolean> {
+  const conversation = await db.conversation.findUnique({
+    where: { id: conversationId },
+    select: { contact: { select: { waId: true } } },
+  })
+  if (!conversation?.contact) return false
+  return isAiEnabledForContact(conversation.contact.waId, db)
+}
+
+/**
+ * Whether AI test mode keeps this conversation away from the AI, whatever the AI switch says:
+ * test mode on (or never saved) and the contact's wa_id not in the list. Manual hand-backs to the
+ * AI use it, so a conversation never shows as handled by an AI that will not answer it.
+ */
+export async function isOutsideAiTestList(conversationId: string, db: GateDb = prisma): Promise<boolean> {
+  const [settings, conversation] = await Promise.all([
+    db.whatsAppSettings.findUnique({ where: { id: "singleton" }, select: { aiTestMode: true, aiTestNumbers: true } }),
+    db.conversation.findUnique({ where: { id: conversationId }, select: { contact: { select: { waId: true } } } }),
+  ])
+  if (settings?.aiTestMode === false) return false
+  const waId = conversation?.contact?.waId
+  return !waId || !(settings?.aiTestNumbers ?? []).includes(waId)
 }
 
 const CONFLICT = Symbol("version-conflict")
@@ -185,7 +227,8 @@ export async function applyTransition(
   // Only inbound traffic depends on AI eligibility; skip the settings read for everything else.
   // A caller-supplied value or transaction is honoured so no extra pooled connection is used.
   const globalAi =
-    options.globalAi ?? (input.event === "INBOUND" ? await isAiGloballyEnabled(options.db ?? prisma) : false)
+    options.globalAi ??
+    (input.event === "INBOUND" ? await isAiEnabledForConversation(input.conversationId, options.db ?? prisma) : false)
 
   for (let tries = 0; tries < MAX_ATTEMPTS; tries++) {
     const outcome = options.db

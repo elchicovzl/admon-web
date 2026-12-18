@@ -29,7 +29,7 @@ vi.mock("@/lib/db/prisma", () => ({
 }))
 vi.mock("@/lib/whatsapp/send", () => ({ createOutboundMessage: m.createOutbound, enqueueOutboundSend: m.enqueueSend }))
 vi.mock("@/lib/whatsapp/outbound", () => ({ touchConversation: m.touch }))
-vi.mock("@/lib/whatsapp/transitions", () => ({ applyTransition: m.applyTransition, isAiGloballyEnabled: m.liveAi }))
+vi.mock("@/lib/whatsapp/transitions", () => ({ applyTransition: m.applyTransition, isAiEnabledForConversation: m.liveAi }))
 vi.mock("@/lib/notifications/port", () => ({ getNotifyPort: () => ({ notify: m.notify }) }))
 
 import { consentNotice } from "../consent"
@@ -131,7 +131,8 @@ describe("commitAiReply (CH-5, S-CH-2, S-AI-8)", () => {
     m.liveAi.mockResolvedValue(false)
 
     expect(await commitAiReply(reply)).toEqual({ status: "DISCARDED", reason: "AI_OFF" })
-    expect(m.liveAi).toHaveBeenCalledWith(m.tx)
+    // Per conversation, inside the lock: a number removed from the AI test list stops a reply in flight.
+    expect(m.liveAi).toHaveBeenCalledWith(reply.snapshot.conversationId, m.tx)
     expect(m.createOutbound).not.toHaveBeenCalled()
   })
 

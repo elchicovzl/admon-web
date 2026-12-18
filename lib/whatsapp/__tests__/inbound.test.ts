@@ -69,7 +69,7 @@ beforeEach(() => {
   m.order.length = 0
   m.settingsFindUnique.mockImplementation(async () => {
     m.order.push("settings")
-    return { aiEnabled: true }
+    return { aiEnabled: true, aiTestMode: false, aiTestNumbers: [] }
   })
   m.tx.whatsAppMessage.create.mockImplementation(async ({ data }) => ({
     id: "msg1",
@@ -109,6 +109,15 @@ describe("processInboundMessage: AI turn (AI-1)", () => {
 
     expect(schedule).toHaveBeenCalledWith("conv1")
     expect(m.order.indexOf("schedule")).toBeGreaterThan(m.order.indexOf("transaction"))
+  })
+
+  it("in AI test mode, never schedules a turn for a number outside the list, even in an AI conversation", async () => {
+    m.tx.conversation.findUnique.mockResolvedValue({ status: "AI", stateVersion: 5, aiPaused: false })
+    m.settingsFindUnique.mockResolvedValue({ aiEnabled: true, aiTestMode: true, aiTestNumbers: ["570000000000"] })
+
+    await processInboundMessage(payloadOf(fixtures.text))
+
+    expect(schedule).not.toHaveBeenCalled()
   })
 
   it("does not schedule a turn for a HUMAN conversation, a paused AI, or with AI off", async () => {
@@ -262,6 +271,18 @@ describe("processInboundMessage", () => {
     await processInboundMessage(payloadOf(fixtures.text), RECEIVED)
 
     expect(m.convCreate.mock.calls[0][0].data.status).toBe("HUMAN")
+  })
+
+  it("in AI test mode, a first contact from a number outside the list starts HUMAN; a listed one starts AI", async () => {
+    vi.stubEnv("WHATSAPP_AI_ENABLED", "true")
+    m.convFindUnique.mockResolvedValue(null)
+    m.settingsFindUnique.mockResolvedValue({ aiEnabled: true, aiTestMode: true, aiTestNumbers: ["570000000000"] })
+    await processInboundMessage(payloadOf(fixtures.text), RECEIVED)
+    expect(m.convCreate.mock.calls[0][0].data.status).toBe("HUMAN")
+
+    m.settingsFindUnique.mockResolvedValue({ aiEnabled: true, aiTestMode: true, aiTestNumbers: [contact.waId] })
+    await processInboundMessage(payloadOf(fixtures.text), RECEIVED)
+    expect(m.convCreate.mock.calls[1][0].data.status).toBe("AI")
   })
 
   it("a concurrent first contact that loses the unique race re-reads the winner", async () => {

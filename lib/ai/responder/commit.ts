@@ -3,7 +3,7 @@ import prisma from "@/lib/db/prisma"
 import { getNotifyPort } from "@/lib/notifications/port"
 import { touchConversation } from "@/lib/whatsapp/outbound"
 import { createOutboundMessage, enqueueOutboundSend } from "@/lib/whatsapp/send"
-import { applyTransition, isAiGloballyEnabled } from "@/lib/whatsapp/transitions"
+import { applyTransition, isAiEnabledForConversation } from "@/lib/whatsapp/transitions"
 import { prefixConsent } from "./consent"
 import type { EscalationReason } from "./escalation"
 
@@ -54,7 +54,10 @@ async function checkStillOurs(
   if (!conversation || conversation.status !== "AI") return { ok: false, reason: "NOT_AI" }
   if (options.checkVersion && conversation.stateVersion !== snapshot.stateVersion) return { ok: false, reason: "VERSION" }
   if (conversation.aiPaused) return { ok: false, reason: "PAUSED" }
-  if (!options.allowAiOff && !(options.globalAi && (await isAiGloballyEnabled(tx)))) return { ok: false, reason: "AI_OFF" }
+  // Last gate before an AI message exists, under the row lock: global switches plus the AI test list.
+  if (!options.allowAiOff && !(options.globalAi && (await isAiEnabledForConversation(snapshot.conversationId, tx)))) {
+    return { ok: false, reason: "AI_OFF" }
+  }
   if (!options.ignoreNewerInbound) {
     const newer = await tx.whatsAppMessage.count({
       where: { conversationId: snapshot.conversationId, direction: "IN", createdAt: { gt: snapshot.newestPendingAt } },

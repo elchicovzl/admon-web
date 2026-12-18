@@ -27,7 +27,7 @@ vi.mock("@/lib/db/prisma", () => ({
     whatsAppSettings: { findUnique: m.settingsFindUnique },
   },
 }))
-vi.mock("@/lib/whatsapp/transitions", () => ({ isAiGloballyEnabled: m.globalAi }))
+vi.mock("@/lib/whatsapp/transitions", () => ({ isAiEnabledForConversation: m.globalAi }))
 vi.mock("@/lib/config/runtime-config", () => ({ getAiConfig: m.getAiConfig }))
 vi.mock("ai", async (importOriginal) => ({ ...(await importOriginal<typeof import("ai")>()), generateText: m.generateText }))
 vi.mock("@/lib/ai/providers", () => ({ chatModel: () => "chat-model" }))
@@ -133,6 +133,8 @@ describe("kill switches (AI-1, AI-12, S-AI-9)", () => {
   it("skips without a model call when AI is off globally, paused, or the conversation left AI", async () => {
     m.globalAi.mockResolvedValue(false)
     expect(await runAiTurn({ conversationId: "conv-1" }, { now: () => NOW })).toEqual({ status: "SKIPPED", reason: "AI_OFF" })
+    // Per conversation: in AI test mode a number outside the list is "AI off" for this turn.
+    expect(m.globalAi).toHaveBeenCalledWith("conv-1")
 
     m.globalAi.mockResolvedValue(true)
     m.conversationFindUnique.mockResolvedValue(conversation({ aiPaused: true }))
