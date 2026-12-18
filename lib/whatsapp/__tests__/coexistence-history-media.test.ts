@@ -111,8 +111,54 @@ describe("importHistoryItem: history media sent as messages/echoes (field histor
     expect(m.enqueueMediaDownload).toHaveBeenCalledWith("old-1")
   })
 
+  it("moves the AI cursor past an imported customer message (forward only), so the AI never answers it", async () => {
+    const createdAt = new Date("2026-12-17T23:51:00Z")
+    m.messageCreate.mockResolvedValue({ id: "msg-1", createdAt, media: { id: "media-1" } })
+
+    await importHistoryItem(
+      messagePayload({ from: CLIENT, id: "wamid.M4", timestamp: "1760000000", type: "image", image: { id: "mm", mime_type: "image/png" } }),
+      "MESSAGE",
+      RECEIVED
+    )
+
+    expect(m.conversationUpdateMany).toHaveBeenCalledWith({
+      where: { id: "conv-1", OR: [{ aiCursorAt: null }, { aiCursorAt: { lt: createdAt } }] },
+      data: { aiCursorAt: createdAt },
+    })
+  })
+
+  it("on redelivery after a failure past the insert, re-enqueues the pending download and redoes the updates", async () => {
+    const createdAt = new Date("2026-12-17T23:51:00Z")
+    m.messageFindUnique.mockResolvedValue({ id: "old-3", conversationId: "conv-7", createdAt, media: { id: "media-3", status: "PENDING" } })
+
+    await importHistoryItem(
+      messagePayload({ from: CLIENT, id: "wamid.M5", timestamp: "1760000000", type: "image", image: { id: "mm", mime_type: "image/png" } }),
+      "MESSAGE",
+      RECEIVED
+    )
+
+    expect(m.messageCreate).not.toHaveBeenCalled()
+    expect(m.messageUpdate).not.toHaveBeenCalled()
+    expect(m.enqueueMediaDownload).toHaveBeenCalledWith("old-3")
+    expect(m.conversationUpdateMany).toHaveBeenCalledWith({
+      where: { id: "conv-7", lastMessageAt: { lte: TS } },
+      data: { lastMessageAt: TS, lastMessagePreview: "[Imagen]" },
+    })
+    expect(m.conversationUpdateMany).toHaveBeenCalledWith({
+      where: { id: "conv-7", OR: [{ aiCursorAt: null }, { aiCursorAt: { lt: createdAt } }] },
+      data: { aiCursorAt: createdAt },
+    })
+  })
+
+  it("ignores an item with neither phone nor user id", async () => {
+    await importHistoryItem(messagePayload({ id: "wamid.M6", timestamp: "1760000000", type: "image", image: { id: "mm" } }), "MESSAGE", RECEIVED)
+
+    expect(m.messageFindUnique).not.toHaveBeenCalled()
+    expect(m.messageCreate).not.toHaveBeenCalled()
+  })
+
   it("does nothing for a message already stored with its media (redelivery)", async () => {
-    m.messageFindUnique.mockResolvedValue({ id: "old-2", media: { id: "media-2" } })
+    m.messageFindUnique.mockResolvedValue({ id: "old-2", conversationId: "conv-2", createdAt: new Date(0), media: { id: "media-2", status: "STORED" } })
 
     await importHistoryItem(
       messagePayload({ from: CLIENT, id: "wamid.M3", timestamp: "1760000000", type: "image", image: { id: "x", mime_type: "image/png" } }),

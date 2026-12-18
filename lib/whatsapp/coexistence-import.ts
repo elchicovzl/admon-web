@@ -163,61 +163,73 @@ export async function importHistoryItem(payload: unknown, kind: "MESSAGE" | "ECH
   if (!parsed) return
 
   const media = parsed.media ? { create: { ...parsed.media, status: "PENDING" as const } } : undefined
-  const existing = await prisma.whatsAppMessage.findUnique({ where: { wamid: parsed.wamid }, select: { id: true, media: { select: { id: true } } } })
-  if (existing) {
-    if (existing.media || !media) return
-    const completed = await prisma.whatsAppMessage.update({
-      where: { id: existing.id },
-      data: { type: parsed.type, media },
-      select: { id: true, media: { select: { id: true } } },
-    })
-    await enqueueMediaDownload(completed.id)
-    return
-  }
-
-  const contact = await contactFor(waId, userId, parsed.timestamp)
-  const conversation = await getOrCreateConversation(contact, parsed.timestamp, {
-    status: "HUMAN",
-    event: "HISTORY_IMPORT",
-    actor: "SYSTEM",
+  const existing = await prisma.whatsAppMessage.findUnique({
+    where: { wamid: parsed.wamid },
+    select: { id: true, conversationId: true, createdAt: true, media: { select: { id: true, status: true } } },
   })
-  const status: MessageStatus = outbound ? "SENT" : "RECEIVED"
 
-  let created: { id: string; createdAt: Date; media: { id: string } | null }
-  try {
-    created = await prisma.whatsAppMessage.create({
-      data: {
-        conversationId: conversation.id,
-        wamid: parsed.wamid,
-        direction: outbound ? "OUT" : "IN",
-        source: outbound ? "PHONE_APP" : "CLIENT",
-        type: parsed.type,
-        text: parsed.text,
-        status,
-        statusRank: statusRank(status),
-        contextWamid: parsed.contextWamid,
-        timestamp: parsed.timestamp,
-        sentAt: outbound ? parsed.timestamp : null,
-        ...(media ? { media } : {}),
-      },
-      select: MEDIA_SELECT,
+  let stored: { id: string; conversationId: string; createdAt: Date | undefined }
+  if (existing) {
+    if (existing.media) {
+      // Redelivery. A previous attempt may have failed after storing the row: re-enqueue a download
+      // still pending (singletonKey makes it safe) and redo the forward-only updates below.
+      if (existing.media.status === "PENDING") await enqueueMediaDownload(existing.id)
+    } else if (media) {
+      const completed = await prisma.whatsAppMessage.update({
+        where: { id: existing.id },
+        data: { type: parsed.type, media },
+        select: { id: true, media: { select: { id: true } } },
+      })
+      await enqueueMediaDownload(completed.id)
+    }
+    stored = existing
+  } else {
+    const contact = await contactFor(waId, userId, parsed.timestamp)
+    const conversation = await getOrCreateConversation(contact, parsed.timestamp, {
+      status: "HUMAN",
+      event: "HISTORY_IMPORT",
+      actor: "SYSTEM",
     })
-  } catch (error) {
-    // A concurrent delivery of the same wamid won: retry so this one completes it or skips.
-    if (isUniqueViolation(error)) throw new Error(`History item ${parsed.wamid} stored concurrently; retrying`)
-    throw error
-  }
-  if (created.media) await enqueueMediaDownload(created.id)
+    const status: MessageStatus = outbound ? "SENT" : "RECEIVED"
 
+    let created: { id: string; createdAt: Date; media: { id: string } | null }
+    try {
+      created = await prisma.whatsAppMessage.create({
+        data: {
+          conversationId: conversation.id,
+          wamid: parsed.wamid,
+          direction: outbound ? "OUT" : "IN",
+          source: outbound ? "PHONE_APP" : "CLIENT",
+          type: parsed.type,
+          text: parsed.text,
+          status,
+          statusRank: statusRank(status),
+          contextWamid: parsed.contextWamid,
+          timestamp: parsed.timestamp,
+          sentAt: outbound ? parsed.timestamp : null,
+          ...(media ? { media } : {}),
+        },
+        select: MEDIA_SELECT,
+      })
+    } catch (error) {
+      // A concurrent delivery of the same wamid won: retry so this one completes it or skips.
+      if (isUniqueViolation(error)) throw new Error(`History item ${parsed.wamid} stored concurrently; retrying`)
+      throw error
+    }
+    if (created.media) await enqueueMediaDownload(created.id)
+    stored = { id: created.id, conversationId: conversation.id, createdAt: created.createdAt }
+  }
+
+  // Both updates are forward-only, so a redelivery repeats them safely.
   await prisma.conversation.updateMany({
-    where: { id: conversation.id, lastMessageAt: { lte: parsed.timestamp } },
+    where: { id: stored.conversationId, lastMessageAt: { lte: parsed.timestamp } },
     data: { lastMessageAt: parsed.timestamp, lastMessagePreview: messagePreview(parsed) },
   })
-  // Past messages are never answered by the AI: move its cursor past this row (forward only).
-  if (!outbound && created.createdAt) {
+  // Past messages are never answered by the AI: move its cursor past this row.
+  if (!outbound && stored.createdAt) {
     await prisma.conversation.updateMany({
-      where: { id: conversation.id, OR: [{ aiCursorAt: null }, { aiCursorAt: { lt: created.createdAt } }] },
-      data: { aiCursorAt: created.createdAt },
+      where: { id: stored.conversationId, OR: [{ aiCursorAt: null }, { aiCursorAt: { lt: stored.createdAt } }] },
+      data: { aiCursorAt: stored.createdAt },
     })
   }
 }
