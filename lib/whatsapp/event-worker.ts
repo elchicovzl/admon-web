@@ -40,15 +40,21 @@ export function setEventProcessor(next: EventProcessor | undefined): void {
 
 const MAX_ERROR_LENGTH = 300
 
+/** Jobs fetched per poll: pg-boss defaults to one every 2 s, too slow to drain a history sync. */
+export const EVENT_PROCESS_BATCH_SIZE = 20
+
 /**
  * `wa.event.process` handler: counts the attempt, hands the stored item to the
  * processor and marks it processed. A processor failure leaves the raw event intact
  * and rethrows so pg-boss retries and finally dead-letters (WC-5, S-WC-9).
  * With no processor set (tests) the event is left unprocessed for the sweeper.
+ * In a batch, one failure does not stop the rest: the first error is rethrown at the end, so
+ * pg-boss retries the batch and the events already processed are skipped.
  */
 export async function handleEventJobs(jobs: Job<{ eventId: string }>[]): Promise<void> {
   if (!isWhatsAppEnabled()) return // S-WC-10: store-only while the flag is off
 
+  let failure: unknown = null
   for (const job of jobs) {
     const event = await prisma.whatsAppWebhookEvent.findUnique({
       where: { id: job.data.eventId },
@@ -81,9 +87,10 @@ export async function handleEventJobs(jobs: Job<{ eventId: string }>[]): Promise
       await prisma.whatsAppWebhookEvent
         .update({ where: { id: event.id }, data: { lastError: message.slice(0, MAX_ERROR_LENGTH) } })
         .catch(() => undefined)
-      throw error
+      failure ??= error
     }
   }
+  if (failure) throw failure
 }
 
 /**
@@ -105,7 +112,7 @@ export function registerWhatsAppWorkers(): void {
   setNotifyPort(dbNotifyPort)
   const registered = new Set(getRegisteredWorkers().map((worker) => worker.queue))
   if (!registered.has(QUEUES.EVENT_PROCESS)) {
-    registerWorker({ queue: QUEUES.EVENT_PROCESS, handler: handleEventJobs })
+    registerWorker({ queue: QUEUES.EVENT_PROCESS, handler: handleEventJobs, options: { batchSize: EVENT_PROCESS_BATCH_SIZE } })
   }
   if (!registered.has(QUEUES.EVENT_SWEEP)) {
     registerWorker({ queue: QUEUES.EVENT_SWEEP, handler: handleSweepJobs })

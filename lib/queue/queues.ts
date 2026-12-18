@@ -58,10 +58,18 @@ export const QUEUE_DEFINITIONS: readonly QueueDefinition[] = [
  * The `ai.turn` delay IS the configured debounce: producers with runtime config pass
  * `getAiConfig().debounceSeconds` so an overridden AI_DEBOUNCE_SECONDS takes effect.
  */
+/**
+ * `wa.event.process` is a standard queue, where pg-boss ignores a bare singletonKey: without a
+ * throttle slot the sweeper queued one more job per pending event every minute and starved the
+ * queue. With the slot, the webhook and the sweeper queue at most one job per event per slot.
+ */
+export const EVENT_PROCESS_SINGLETON_SECONDS = 300
+
 export function buildQueueSendDefaults(ai: {
   debounceSeconds: number
 }): Partial<Record<QueueName, SendOptions>> {
   return {
+    [QUEUES.EVENT_PROCESS]: { singletonSeconds: EVENT_PROCESS_SINGLETON_SECONDS },
     [QUEUES.ECHO_RECONCILE]: { startAfter: ECHO_RECONCILE_DELAY_SECONDS },
     [QUEUES.AI_TURN]: { startAfter: ai.debounceSeconds },
   }

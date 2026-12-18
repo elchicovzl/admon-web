@@ -73,6 +73,10 @@ describe("queue topology (D2)", () => {
     expect(QUEUE_SEND_DEFAULTS["wa.echo.reconcile"]).toEqual({ startAfter: 5 })
   })
 
+  it("throttles wa.event.process per event id: a standard queue ignores a bare singletonKey", () => {
+    expect(QUEUE_SEND_DEFAULTS["wa.event.process"]).toEqual({ singletonSeconds: 300 })
+  })
+
   it("only ai.turn departs from the standard policy", () => {
     const nonStandard = QUEUE_DEFINITIONS.filter((q) => q.policy && q.policy !== "standard")
     expect(nonStandard.map((q) => q.name)).toEqual(["ai.turn"])
