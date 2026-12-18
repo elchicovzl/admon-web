@@ -113,8 +113,9 @@ export async function isOutsideAiTestList(conversationId: string, db: GateDb = p
     db.whatsAppSettings.findUnique({ where: { id: "singleton" }, select: { aiTestMode: true, aiTestNumbers: true } }),
     db.conversation.findUnique({ where: { id: conversationId }, select: { contact: { select: { waId: true } } } }),
   ])
-  if (settings?.aiTestMode === false) return false
-  const waId = conversation?.contact?.waId
+  // A missing conversation is left to the transition, which reports "not found".
+  if (!conversation || settings?.aiTestMode === false) return false
+  const waId = conversation.contact?.waId
   return !waId || !(settings?.aiTestNumbers ?? []).includes(waId)
 }
 

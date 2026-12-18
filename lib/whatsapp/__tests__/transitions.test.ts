@@ -577,6 +577,10 @@ describe("AI test mode (only the listed test numbers get AI)", () => {
     m.settingsFindUnique.mockResolvedValue({ aiEnabled: true, aiTestMode: true, aiTestNumbers: [TEST] })
     m.conversationLookup.mockResolvedValue({ contact: { waId: TEST } })
     await expect(isOutsideAiTestList("conv-1")).resolves.toBe(false)
+
+    // A missing conversation is left to the transition, which reports "not found".
+    m.conversationLookup.mockResolvedValue(null)
+    await expect(isOutsideAiTestList("missing")).resolves.toBe(false)
   })
 
   it("an inbound from a listed number reopens with the AI", async () => {

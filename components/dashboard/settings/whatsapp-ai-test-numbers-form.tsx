@@ -37,14 +37,14 @@ export function WhatsAppAiTestNumbersForm({ initial }: WhatsAppAiTestNumbersForm
   const add = () => {
     const value = draft.trim()
     if (!value) return
-    setNumbers((current) => [...current, value])
+    setNumbers((current) => (current.includes(value) ? current : [...current, value]))
     setDraft('')
   }
 
   const submit = (event: React.FormEvent) => {
     event.preventDefault()
     const pendingDraft = draft.trim()
-    const toSave = pendingDraft ? [...numbers, pendingDraft] : numbers
+    const toSave = pendingDraft && !numbers.includes(pendingDraft) ? [...numbers, pendingDraft] : numbers
     startTransition(async () => {
       const result = await updateAiTestSettings({ testMode, numbers: toSave })
       if (!result.success) {
@@ -52,7 +52,11 @@ export function WhatsAppAiTestNumbersForm({ initial }: WhatsAppAiTestNumbersForm
         return
       }
       setDraft('')
-      setNumbers(toSave)
+      // Show what was saved: normalized (57 added) and without duplicates.
+      if (result.data) {
+        setNumbers(result.data.numbers)
+        setTestMode(result.data.testMode)
+      }
       toast.success(result.message ?? 'Números de prueba guardados')
     })
   }

@@ -441,7 +441,12 @@ describe('AI test numbers (only these numbers get AI while test mode is on)', ()
       create: { id: 'singleton', ...data },
       update: data,
     })
-    expect(r).toEqual({ success: true, message: 'Números de prueba guardados' })
+    // The saved (normalized) values come back so the form shows what the gate will compare.
+    expect(r).toEqual({
+      success: true,
+      message: 'Números de prueba guardados',
+      data: { testMode: true, numbers: ['573104445566', '573001112233'] },
+    })
   })
 
   it('rejects an invalid number and saves nothing', async () => {

@@ -991,7 +991,7 @@ function toTestWaId(value: string): string | null {
 }
 
 /** Saves the AI test mode and its numbers (SUPER_ADMIN). Applies to the next message, no deploy. */
-export async function updateAiTestSettings(input: UpdateAiTestSettingsInput): Promise<ActionResponse> {
+export async function updateAiTestSettings(input: UpdateAiTestSettingsInput): Promise<ActionResponse<AiTestSettings>> {
   return guarded('updateAiTestSettings', async () => {
     const authCheck = await requireWhatsAppSuperAdmin()
     if (!authCheck.authorized) return { success: false, error: authCheck.error }
@@ -1008,6 +1008,7 @@ export async function updateAiTestSettings(input: UpdateAiTestSettingsInput): Pr
 
     const data = { aiTestMode: parsed.data.testMode, aiTestNumbers: numbers, updatedById: authCheck.userId }
     await prisma.whatsAppSettings.upsert({ where: { id: 'singleton' }, create: { id: 'singleton', ...data }, update: data })
-    return { success: true, message: 'Números de prueba guardados' }
+    // The normalized values go back so the form shows exactly what the gate compares.
+    return { success: true, message: 'Números de prueba guardados', data: { testMode: parsed.data.testMode, numbers } }
   })
 }
