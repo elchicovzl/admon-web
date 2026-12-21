@@ -3266,13 +3266,24 @@ export async function sendTestAffiliationEmail(data: {
       return { success: false, error: 'Faltan campos requeridos para el correo de prueba' }
     }
 
+    const to = data.to.trim().toLowerCase()
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
-    if (!emailRegex.test(data.to)) {
+    if (!emailRegex.test(to)) {
       return { success: false, error: 'El destinatario no es un email válido' }
     }
 
+    // The body is caller-chosen HTML sent from the company's verified sender: a test only goes
+    // to users of the system, never to an outside address.
+    const recipient = await prisma.user.findFirst({
+      where: { email: { equals: to, mode: 'insensitive' }, isActive: true },
+      select: { id: true },
+    })
+    if (!recipient) {
+      return { success: false, error: 'El correo de prueba solo se puede enviar a usuarios activos del sistema' }
+    }
+
     await sendAffiliationCompletedEmail({
-      to: data.to,
+      to,
       subject: `[PRUEBA] ${data.subject}`,
       emailBody: injectEmailNotes(data.emailBody, data.emailNotes),
       hasAttachments: false,
@@ -3280,8 +3291,8 @@ export async function sendTestAffiliationEmail(data: {
 
     return {
       success: true,
-      data: `Correo de prueba enviado a ${data.to}`,
-      message: `Correo de prueba enviado exitosamente a ${data.to}`,
+      data: `Correo de prueba enviado a ${to}`,
+      message: `Correo de prueba enviado exitosamente a ${to}`,
     }
   } catch (error) {
     console.error('Error sending test affiliation email:', error)

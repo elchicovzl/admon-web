@@ -764,7 +764,7 @@ export function SendAffiliationEmailClient({
           <DialogHeader>
             <DialogTitle>Enviar correo de prueba</DialogTitle>
             <DialogDescription>
-              Ingresa el correo al que deseas enviar la prueba. No archivará la afiliación.
+              Ingresa el correo de un usuario del sistema (por ejemplo, el tuyo). No archivará la afiliación.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-2 py-2">
