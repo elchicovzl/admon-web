@@ -176,10 +176,12 @@ export async function verifyOtp(
 
     if (!isValid) {
       console.log('[OTP] Verification failed: Invalid code')
-      if ((token.attempts ?? 0) + 1 >= OTP_MAX_ATTEMPTS) {
-        await prisma.verificationToken.deleteMany({ where: tokenRef })
-        return { success: false, error: TOO_MANY_ATTEMPTS }
-      }
+      // Decided in the database after the atomic claim: the failure that used up the last attempt
+      // removes the code, even when parallel guesses read a stale count.
+      const exhausted = await prisma.verificationToken.deleteMany({
+        where: { ...tokenRef, attempts: { gte: OTP_MAX_ATTEMPTS } },
+      })
+      if (exhausted.count > 0) return { success: false, error: TOO_MANY_ATTEMPTS }
       return { success: false, error: 'Código inválido' }
     }
 

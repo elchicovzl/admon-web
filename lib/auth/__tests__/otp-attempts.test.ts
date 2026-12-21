@@ -90,25 +90,23 @@ describe('verifyOtp — límite de intentos (S3)', () => {
     expect(signInMock).not.toHaveBeenCalled()
   })
 
-  it('el último intento fallido invalida el código', async () => {
-    prismaMock.verificationToken.findFirst.mockResolvedValue({
-      identifier: EMAIL,
-      token: HASH,
-      expires: new Date(Date.now() + 300_000),
-      attempts: OTP_MAX_ATTEMPTS - 1,
-    })
+  it('el intento fallido que agota el máximo invalida el código, decidido en la base (no con un valor leído antes)', async () => {
+    prismaMock.verificationToken.deleteMany.mockResolvedValue({ count: 1 })
 
     const resultado = await verifyOtp({ email: EMAIL, code: '000000' })
 
     expect(resultado).toEqual({ success: false, error: 'Demasiados intentos. Solicita un código nuevo' })
-    expect(prismaMock.verificationToken.deleteMany).toHaveBeenCalledWith({ where: { identifier: EMAIL, token: HASH } })
+    expect(prismaMock.verificationToken.deleteMany).toHaveBeenCalledWith({
+      where: { identifier: EMAIL, token: HASH, attempts: { gte: OTP_MAX_ATTEMPTS } },
+    })
   })
 
-  it('un intento fallido con intentos disponibles sigue diciendo "Código inválido"', async () => {
+  it('un intento fallido con intentos disponibles sigue diciendo "Código inválido" y conserva el código', async () => {
+    prismaMock.verificationToken.deleteMany.mockResolvedValue({ count: 0 })
+
     const resultado = await verifyOtp({ email: EMAIL, code: '000000' })
 
     expect(resultado).toEqual({ success: false, error: 'Código inválido' })
-    expect(prismaMock.verificationToken.deleteMany).not.toHaveBeenCalled()
   })
 
   it('el código correcto dentro del límite sigue entrando', async () => {
