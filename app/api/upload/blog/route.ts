@@ -23,6 +23,12 @@ function getR2Client() {
 }
 
 const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif']
+const IMAGE_EXTENSIONS: Record<string, string> = {
+  'image/jpeg': 'jpg',
+  'image/png': 'png',
+  'image/webp': 'webp',
+  'image/gif': 'gif',
+}
 const MAX_FILE_SIZE = 5 * 1024 * 1024 // 5MB
 
 export async function POST(request: NextRequest) {
@@ -40,6 +46,10 @@ export async function POST(request: NextRequest) {
     const file = formData.get('file') as File | null
     const postId = (formData.get('postId') as string) || 'temp'
     const type = (formData.get('type') as string) || 'content'
+    // Both end up in the storage key: plain ids only, so every key stays servable and in its folder.
+    if (!/^[A-Za-z0-9_-]{1,64}$/.test(postId) || !/^[a-z]{1,20}$/.test(type)) {
+      return NextResponse.json({ error: 'Datos de imagen inválidos' }, { status: 400 })
+    }
 
     if (!file) {
       return NextResponse.json({ error: 'No se proporcionó archivo' }, { status: 400 })
@@ -57,7 +67,8 @@ export async function POST(request: NextRequest) {
     }
 
     const timestamp = Date.now()
-    const ext = file.name.split('.').pop() || 'jpg'
+    // From the validated MIME type, never the file name: keys stay within what /api/blog-image serves.
+    const ext = IMAGE_EXTENSIONS[file.type]
     const s3Key = `blog/${postId}/${type}-${timestamp}.${ext}`
 
     const r2Client = getR2Client()

@@ -108,7 +108,7 @@ export const authConfig = {
     error: '/login',
   },
   callbacks: {
-    async jwt({ token, user, trigger }) {
+    async jwt({ token, user }) {
       if (user) {
         token.id = user.id
         token.role = user.role
@@ -119,8 +119,12 @@ export const authConfig = {
         token.canAccessWhatsApp = user.canAccessWhatsApp
       }
 
-      // Re-fetch user data when session update is triggered
-      if (trigger === 'update' && token.id) {
+      // Revalidate against the database on every read in the Node runtime (server actions, API
+      // routes, pages): a deactivated or deleted user loses the session (null), and role and
+      // access flags follow the database instead of a token that lives 30 days. The middleware
+      // runs on the edge runtime, where Prisma is unavailable, and keeps the lazy copy: it is only
+      // a cheap navigation gate, never an authorization.
+      if (!user && token.id && process.env.NEXT_RUNTIME !== 'edge') {
         const freshUser = await prisma.user.findUnique({
           where: { id: token.id as string },
           select: {
@@ -128,18 +132,18 @@ export const authConfig = {
             email: true,
             image: true,
             role: true,
+            isActive: true,
             canAccessControl: true,
             canAccessWhatsApp: true,
           },
         })
-        if (freshUser) {
-          token.name = freshUser.name
-          token.email = freshUser.email
-          token.picture = freshUser.image ? `/api/avatar/${token.id}` : null
-          token.role = freshUser.role
-          token.canAccessControl = freshUser.canAccessControl
-          token.canAccessWhatsApp = freshUser.canAccessWhatsApp
-        }
+        if (!freshUser || !freshUser.isActive) return null
+        token.name = freshUser.name
+        token.email = freshUser.email
+        token.picture = freshUser.image ? `/api/avatar/${token.id}` : null
+        token.role = freshUser.role
+        token.canAccessControl = freshUser.canAccessControl
+        token.canAccessWhatsApp = freshUser.canAccessWhatsApp
       }
 
       return token

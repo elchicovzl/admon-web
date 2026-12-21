@@ -22,6 +22,7 @@ const { prismaMock, signInMock, verifyOtpHashMock } = vi.hoisted(() => ({
       delete: vi.fn(),
       create: vi.fn(),
       deleteMany: vi.fn(),
+      updateMany: vi.fn(),
     },
   },
   signInMock: vi.fn(),
@@ -65,6 +66,7 @@ beforeEach(() => {
   })
   prismaMock.verificationToken.delete.mockResolvedValue({})
   prismaMock.verificationToken.create.mockResolvedValue({})
+  prismaMock.verificationToken.updateMany.mockResolvedValue({ count: 1 })
   verifyOtpHashMock.mockResolvedValue(true)
 })
 

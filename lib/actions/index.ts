@@ -4,7 +4,6 @@ export {
   verifyOtp,
   resendOtp,
   logout,
-  register,
   getSession,
 } from './auth.actions'
 
