@@ -4,6 +4,7 @@ import { headers } from 'next/headers'
 import { sendEmail, generateContactEmailHtml } from '@/lib/email'
 import { contactSchema, type ContactInput } from '@/lib/validations/contact.schema'
 import type { ActionResponse } from '@/lib/types/auth.types'
+import { clientIp } from '@/lib/utils/client-ip'
 
 const CONTACT_EMAIL = process.env.CONTACT_EMAIL || process.env.GMAIL_USER
 
@@ -53,8 +54,8 @@ export async function submitContactForm(
   try {
     // Get client IP for rate limiting
     const headersList = await headers()
-    const forwardedFor = headersList.get('x-forwarded-for')
-    const ip = forwardedFor?.split(',')[0]?.trim() || 'unknown'
+    // Cloudflare's address, or the one the proxy appended; never a client-chosen header entry.
+    const ip = clientIp((name) => headersList.get(name))
 
     // Check rate limit
     const rateLimit = checkRateLimit(ip)
