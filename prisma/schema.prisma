@@ -146,6 +146,8 @@ model VerificationToken {
   identifier String
   token      String   @unique
   expires    DateTime
+  // Wrong login-code guesses so far; the code is invalidated at OTP_MAX_ATTEMPTS.
+  attempts   Int      @default(0)
 
   @@unique([identifier, token])
   @@map("verification_tokens")

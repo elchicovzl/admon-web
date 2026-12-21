@@ -9,12 +9,13 @@ import {
   requestOtpSchema,
   verifyOtpSchema,
   resendOtpSchema,
-  registerSchema,
   type RequestOtpInput,
   type VerifyOtpInput,
   type ResendOtpInput,
-  type RegisterInput,
 } from '@/lib/validations/auth.schema'
+import { OTP_MAX_ATTEMPTS } from '@/lib/utils/otp-attempts'
+
+const TOO_MANY_ATTEMPTS = 'Demasiados intentos. Solicita un código nuevo'
 import {
   generateOtpCode,
   hashOtp,
@@ -158,11 +159,27 @@ export async function verifyOtp(
       }
     }
 
+    // Descontar el intento ANTES de comparar, de forma atómica: ni siquiera intentos en paralelo
+    // superan OTP_MAX_ATTEMPTS. Con los intentos agotados el código queda invalidado.
+    const tokenRef = { identifier: email, token: token.token }
+    const claimed = await prisma.verificationToken.updateMany({
+      where: { ...tokenRef, attempts: { lt: OTP_MAX_ATTEMPTS } },
+      data: { attempts: { increment: 1 } },
+    })
+    if (claimed.count === 0) {
+      await prisma.verificationToken.deleteMany({ where: tokenRef })
+      return { success: false, error: TOO_MANY_ATTEMPTS }
+    }
+
     // Verificar código OTP
     const isValid = await verifyOtpHash(code, token.token)
 
     if (!isValid) {
-      console.log('[OTP] Verification failed: Invalid code', { email })
+      console.log('[OTP] Verification failed: Invalid code')
+      if ((token.attempts ?? 0) + 1 >= OTP_MAX_ATTEMPTS) {
+        await prisma.verificationToken.deleteMany({ where: tokenRef })
+        return { success: false, error: TOO_MANY_ATTEMPTS }
+      }
       return { success: false, error: 'Código inválido' }
     }
 
@@ -311,83 +328,6 @@ export async function logout(): Promise<ActionResponse> {
     return {
       success: false,
       error: 'Error al cerrar sesión',
-    }
-  }
-}
-
-/**
- * Register a new user (only SUPER_ADMIN can create managers)
- * No password required - users login with OTP
- */
-export async function register(
-  data: RegisterInput,
-  createdByUserId?: string
-): Promise<ActionResponse> {
-  try {
-    // Validate input
-    const validatedFields = registerSchema.safeParse(data)
-
-    if (!validatedFields.success) {
-      return {
-        success: false,
-        error: 'Datos inválidos',
-      }
-    }
-
-    const { name, email, role } = validatedFields.data
-
-    // Check if creating a manager (requires SUPER_ADMIN)
-    if (role === UserRole.MANAGER && createdByUserId) {
-      const creatorUser = await prisma.user.findUnique({
-        where: { id: createdByUserId },
-      })
-
-      if (!creatorUser || creatorUser.role !== UserRole.SUPER_ADMIN) {
-        return {
-          success: false,
-          error: 'No tienes permisos para crear usuarios',
-        }
-      }
-    }
-
-    // Check if user already exists
-    const existingUser = await prisma.user.findUnique({
-      where: { email },
-    })
-
-    if (existingUser) {
-      return {
-        success: false,
-        error: 'El email ya está registrado',
-      }
-    }
-
-    // Create user (without password)
-    const user = await prisma.user.create({
-      data: {
-        name,
-        email,
-        role: role || UserRole.MANAGER,
-        createdById: createdByUserId || null,
-      },
-      select: {
-        id: true,
-        name: true,
-        email: true,
-        role: true,
-      },
-    })
-
-    return {
-      success: true,
-      message: 'Usuario registrado exitosamente',
-      data: user,
-    }
-  } catch (error) {
-    console.error('Register error:', error)
-    return {
-      success: false,
-      error: 'Error al registrar usuario',
     }
   }
 }
