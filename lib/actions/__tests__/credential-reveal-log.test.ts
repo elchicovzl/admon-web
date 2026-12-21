@@ -60,7 +60,6 @@ describe('revealCredentialPassword: access log (S5)', () => {
 
     const r = await revealCredentialPassword(CRED)
 
-    expect(r.success).toBe(false)
-    expect(r.data).toBeUndefined()
+    expect(r).toEqual({ success: false, error: 'No se pudo registrar el acceso. La contraseña no se mostró; intente de nuevo.' })
   })
 })
