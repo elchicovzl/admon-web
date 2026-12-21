@@ -43,6 +43,25 @@ describe('POST /api/upload/blog: keys the public image proxy can serve', () => {
   })
 
   it.each([
+    ['image/png', 'png'],
+    ['image/webp', 'webp'],
+    ['image/gif', 'gif'],
+  ])('maps %s to .%s', async (type, ext) => {
+    await upload({ type, postId: 'cmabc123', kind: 'content' })
+
+    const key = (sendMock.mock.calls[0][0] as { input: { Key: string } }).input.Key
+    expect(key).toMatch(new RegExp(`^blog/cmabc123/content-\\d+\\.${ext}$`))
+  })
+
+  it('without post id or type, stores under blog/temp as content', async () => {
+    const res = await upload({})
+
+    expect(res.status).toBe(200)
+    const key = (sendMock.mock.calls[0][0] as { input: { Key: string } }).input.Key
+    expect(key).toMatch(/^blog\/temp\/content-\d+\.png$/)
+  })
+
+  it.each([
     { postId: '../clients/c1', kind: 'content' },
     { postId: 'cmabc123', kind: '../x' },
     { postId: 'a/b', kind: 'content' },

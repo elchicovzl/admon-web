@@ -107,6 +107,11 @@ describe('verifyOtp — límite de intentos (S3)', () => {
     const resultado = await verifyOtp({ email: EMAIL, code: '000000' })
 
     expect(resultado).toEqual({ success: false, error: 'Código inválido' })
+    // Only an exhausted code may be removed: the delete is always guarded by the attempt count.
+    expect(prismaMock.verificationToken.deleteMany).toHaveBeenCalledTimes(1)
+    expect(prismaMock.verificationToken.deleteMany).toHaveBeenCalledWith({
+      where: { identifier: EMAIL, token: HASH, attempts: { gte: OTP_MAX_ATTEMPTS } },
+    })
   })
 
   it('el código correcto dentro del límite sigue entrando', async () => {
