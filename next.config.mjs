@@ -1,5 +1,26 @@
+/**
+ * Security headers for every response. The CSP only restricts framing, base URLs, plugins and
+ * form targets: a script-src would break Google Analytics, Hotjar, the Meta SDK and Next's own
+ * inline scripts, so scripts are not restricted here.
+ */
+const SECURITY_HEADERS = [
+  {
+    key: 'Content-Security-Policy',
+    value: "frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self'",
+  },
+  { key: 'X-Frame-Options', value: 'DENY' },
+  { key: 'X-Content-Type-Options', value: 'nosniff' },
+  { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
+  { key: 'Strict-Transport-Security', value: 'max-age=31536000' },
+  { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=()' },
+]
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  poweredByHeader: false,
+  async headers() {
+    return [{ source: '/:path*', headers: SECURITY_HEADERS }]
+  },
   // Bundle mínimo autocontenido para la imagen Docker (~200MB vs ~1.5GB).
   // Next traza solo lo que el server realmente usa y lo deja en .next/standalone.
   output: "standalone",

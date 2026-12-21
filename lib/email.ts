@@ -5,6 +5,7 @@ import OtpEmail from '@/emails/otp-email'
 import LoginSuccessEmail from '@/emails/login-success-email'
 import AffiliationCompletedEmail from '@/emails/affiliation-completed-email'
 import SubProcessReturnedEmail from '@/emails/subprocess-returned-email'
+import { escapeHtml } from '@/lib/utils/html-escape'
 
 // Lazy singleton: never construct at module load — RESEND_API_KEY is a runtime
 // secret and is absent during `next build` (collect-page-data would throw).
@@ -158,6 +159,15 @@ export function generateContactEmailHtml({
   subject: string
   message: string
 }) {
+  // Everything here comes from a public form: escaped, so a visitor cannot plant links or markup
+  // in an email that arrives from the company's own sender.
+  const safe = {
+    fullName: escapeHtml(fullName),
+    email: escapeHtml(email),
+    phone: escapeHtml(phone),
+    subject: escapeHtml(subject),
+    message: escapeHtml(message).replace(/\n/g, '<br>'),
+  }
   return `
     <!DOCTYPE html>
     <html>
@@ -183,23 +193,23 @@ export function generateContactEmailHtml({
         <div class="content">
           <div class="field">
             <div class="label">Nombre:</div>
-            <div class="value">${fullName}</div>
+            <div class="value">${safe.fullName}</div>
           </div>
           <div class="field">
             <div class="label">Email:</div>
-            <div class="value"><a href="mailto:${email}">${email}</a></div>
+            <div class="value"><a href="mailto:${safe.email}">${safe.email}</a></div>
           </div>
           <div class="field">
             <div class="label">Teléfono:</div>
-            <div class="value"><a href="tel:${phone}">${phone}</a></div>
+            <div class="value"><a href="tel:${safe.phone}">${safe.phone}</a></div>
           </div>
           <div class="field">
             <div class="label">Asunto:</div>
-            <div class="value">${subject}</div>
+            <div class="value">${safe.subject}</div>
           </div>
           <div class="field">
             <div class="label">Mensaje:</div>
-            <div class="message-box">${message.replace(/\n/g, '<br>')}</div>
+            <div class="message-box">${safe.message}</div>
           </div>
         </div>
         <div class="footer">

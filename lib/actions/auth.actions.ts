@@ -93,7 +93,7 @@ export async function requestOtp(
       // IMPORTANTE: No revelar error de email al usuario (seguridad)
     }
 
-    console.log('[OTP] Request:', { email, timestamp: new Date() })
+    console.log('[OTP] Request')
 
     return {
       success: true,
@@ -132,9 +132,7 @@ export async function verifyOtp(
     })
 
     if (!user || !user.isActive) {
-      console.log('[OTP] Verification failed: User not found or inactive', {
-        email,
-      })
+      console.log('[OTP] Verification failed: User not found or inactive')
       return { success: false, error: 'Código inválido' }
     }
 
@@ -150,9 +148,7 @@ export async function verifyOtp(
     })
 
     if (!token) {
-      console.log('[OTP] Verification failed: Token not found or expired', {
-        email,
-      })
+      console.log('[OTP] Verification failed: Token not found or expired')
       return {
         success: false,
         error: 'Código expirado o inválido. Solicita uno nuevo',
@@ -238,7 +234,7 @@ export async function verifyOtp(
       redirect: false,
     })
 
-    console.log('[OTP] Verification successful:', { email })
+    console.log('[OTP] Verification successful')
 
     return {
       success: true,
@@ -302,7 +298,7 @@ export async function resendOtp(
       where: { identifier: email },
     })
 
-    console.log('[OTP] Resend:', { email, timestamp: new Date() })
+    console.log('[OTP] Resend')
 
     // Llamar a requestOtp
     return requestOtp(input)

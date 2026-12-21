@@ -11,6 +11,7 @@ import { getBlogPostBySlug, getAllPublishedSlugs } from '@/lib/actions/blog.acti
 import { BlogShareButtons } from '@/components/blog/blog-share-buttons'
 import { BlogRelatedPosts } from '@/components/blog/blog-related-posts'
 import sanitizeHtml from 'sanitize-html'
+import { serializeJsonLd } from '@/lib/seo/json-ld'
 
 const BASE_URL = process.env.NEXT_PUBLIC_BASE_URL || 'https://administracionsegura.co'
 
@@ -150,12 +151,12 @@ export default async function BlogPostPage({ params }: PageProps) {
       <Script
         id="article-jsonld"
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(articleSchema) }}
+        dangerouslySetInnerHTML={{ __html: serializeJsonLd(articleSchema) }}
       />
       <Script
         id="breadcrumb-jsonld"
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbSchema) }}
+        dangerouslySetInnerHTML={{ __html: serializeJsonLd(breadcrumbSchema) }}
       />
 
       <article className="container mx-auto max-w-4xl px-4 py-12">

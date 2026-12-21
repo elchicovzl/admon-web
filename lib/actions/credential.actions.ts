@@ -348,25 +348,39 @@ export async function revealCredentialPassword(
     }
 
     // Decrypt password
+    let decryptedPassword: string
     try {
-      const decryptedPassword = decryptPassword(credential.encryptedPassword)
-
-      // Return credential with decrypted password
-      const { encryptedPassword, ...safeCredential } = credential
-
-      return {
-        success: true,
-        data: {
-          ...safeCredential,
-          password: decryptedPassword,
-        },
-      }
+      decryptedPassword = decryptPassword(credential.encryptedPassword)
     } catch (decryptError) {
       console.error('Password decryption error:', decryptError)
       return {
         success: false,
         error: 'Error al desencriptar la contraseña. La clave de encriptación puede ser incorrecta.',
       }
+    }
+
+    // Audit trail: no record, no password.
+    try {
+      await prisma.credentialAccessLog.create({
+        data: {
+          credentialId: credential.id,
+          clientId: credential.clientId,
+          administratorName: credential.administratorName,
+          userId: authCheck.userId,
+        },
+      })
+    } catch (logError) {
+      console.error('Credential access log failed; password not revealed:', logError)
+      return { success: false, error: 'No se pudo registrar el acceso. La contraseña no se mostró; intente de nuevo.' }
+    }
+
+    const { encryptedPassword, ...safeCredential } = credential
+    return {
+      success: true,
+      data: {
+        ...safeCredential,
+        password: decryptedPassword,
+      },
     }
   } catch (error) {
     console.error('Reveal credential password error:', error)

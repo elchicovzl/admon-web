@@ -59,6 +59,7 @@ model User {
   clientNotes         ClientNote[]       @relation("NoteCreatedBy")
   uploadedDocuments   ClientDocument[]   @relation("DocumentUploadedBy")
   createdCredentials  ClientCredential[] @relation("CredentialCreatedBy")
+  credentialAccesses  CredentialAccessLog[]
 
   // Disability relations
   createdDisabilities       Disability[]            @relation("DisabilityCreatedBy")
@@ -380,8 +381,28 @@ model ClientCredential {
   createdAt         DateTime           @default(now())
   updatedAt         DateTime           @updatedAt
 
+  accessLogs        CredentialAccessLog[]
+
   @@map("client_credentials")
   @@index([clientId])
+}
+
+// Who revealed a client's portal password, and when. Kept after the credential or the user is
+// deleted (SetNull), with a copy of the administrator name so the record still reads.
+model CredentialAccessLog {
+  id                String            @id @default(cuid())
+  credentialId      String?
+  credential        ClientCredential? @relation(fields: [credentialId], references: [id], onDelete: SetNull)
+  clientId          String
+  administratorName String
+  userId            String?
+  user              User?             @relation(fields: [userId], references: [id], onDelete: SetNull)
+  createdAt         DateTime          @default(now())
+
+  @@index([credentialId, createdAt(sort: Desc)])
+  @@index([clientId, createdAt(sort: Desc)])
+  @@index([userId, createdAt(sort: Desc)])
+  @@map("credential_access_logs")
 }
 
 // Disability Management Enums
