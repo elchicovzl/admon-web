@@ -231,7 +231,7 @@ cp .env.example .env
 Edita `.env`:
 ```env
 DATABASE_URL="postgresql://postgres:postgres@localhost:5432/admon_web?schema=public"
-AUTH_SECRET="WsjZtvo0rY5XQPt+FPc365m54HrBfOvzNBCg+gbzphc="
+AUTH_SECRET="generate-with-openssl-rand-base64-32"
 AUTH_URL="http://localhost:3000"
 NODE_ENV="development"
 ```
