@@ -82,7 +82,7 @@ export const authConfig = {
 
           // Verificar que está activo
           if (!user.isActive) {
-            console.log(`Login blocked: User ${email} is inactive`)
+            console.log('Login blocked: inactive user')
             return null
           }
 

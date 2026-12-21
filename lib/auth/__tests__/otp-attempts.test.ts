@@ -129,3 +129,25 @@ describe('auth.actions — superficie pública (S2)', () => {
     expect(Object.keys(authActions).sort()).toEqual(['getSession', 'logout', 'requestOtp', 'resendOtp', 'verifyOtp'])
   })
 })
+
+describe('logs de login sin datos personales (S6)', () => {
+  it('ningún log de pedir, reenviar o verificar el código incluye el email', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined)
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+
+    await authActions.requestOtp({ email: EMAIL })
+    await authActions.resendOtp({ email: EMAIL })
+    await verifyOtp({ email: EMAIL, code: '000000' })
+    prismaMock.user.findUnique.mockResolvedValue(null)
+    await verifyOtp({ email: EMAIL, code: '000000' })
+    prismaMock.user.findUnique.mockResolvedValue({ id: 'u1', email: EMAIL, isActive: true })
+    prismaMock.verificationToken.findFirst.mockResolvedValue(null)
+    await verifyOtp({ email: EMAIL, code: '000000' })
+    prismaMock.verificationToken.findFirst.mockResolvedValue({ identifier: EMAIL, token: HASH, expires: new Date(Date.now() + 300_000), attempts: 0 })
+    verifyOtpHashMock.mockResolvedValue(true)
+    await verifyOtp({ email: EMAIL, code: CODIGO })
+
+    const printed = JSON.stringify([...log.mock.calls, ...error.mock.calls])
+    expect(printed).not.toContain(EMAIL)
+  })
+})
