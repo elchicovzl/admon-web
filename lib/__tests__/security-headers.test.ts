@@ -7,9 +7,11 @@ describe('security headers (next.config)', () => {
   })
 
   it('sends the security headers on every route', async () => {
-    const rules = await nextConfig.headers()
+    expect(nextConfig.headers).toBeTypeOf('function')
+    const rules = await nextConfig.headers!()
     const all = rules.find((rule: { source: string }) => rule.source === '/:path*')
-    const headers = Object.fromEntries(all.headers.map((h: { key: string; value: string }) => [h.key, h.value]))
+    expect(all).toBeDefined()
+    const headers = Object.fromEntries(all!.headers.map((h: { key: string; value: string }) => [h.key, h.value]))
 
     expect(headers).toEqual({
       'Content-Security-Policy': "frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self'",
