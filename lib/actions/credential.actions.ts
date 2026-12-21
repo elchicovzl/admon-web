@@ -351,6 +351,16 @@ export async function revealCredentialPassword(
     try {
       const decryptedPassword = decryptPassword(credential.encryptedPassword)
 
+      // Audit trail: no record, no password (the create throws and the reveal fails below).
+      await prisma.credentialAccessLog.create({
+        data: {
+          credentialId: credential.id,
+          clientId: credential.clientId,
+          administratorName: credential.administratorName,
+          userId: authCheck.userId,
+        },
+      })
+
       // Return credential with decrypted password
       const { encryptedPassword, ...safeCredential } = credential
 
