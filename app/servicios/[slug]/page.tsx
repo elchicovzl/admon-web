@@ -16,6 +16,7 @@ import {
 } from '@/components/services'
 import { getServiceBySlug, servicePages } from '@/data/services'
 import ContactSection from '@/components/sections/contact-section'
+import { serializeJsonLd } from '@/lib/seo/json-ld'
 
 // Base URL for canonical and OG URLs
 const BASE_URL = process.env.NEXT_PUBLIC_BASE_URL || 'https://administracionsegura.co'
@@ -245,14 +246,14 @@ export default async function ServicePage({ params }: PageProps) {
             id={`service-schema-${slug}`}
             type="application/ld+json"
             dangerouslySetInnerHTML={{
-              __html: JSON.stringify(jsonLd.serviceSchema),
+              __html: serializeJsonLd(jsonLd.serviceSchema),
             }}
           />
           <Script
             id={`breadcrumb-schema-${slug}`}
             type="application/ld+json"
             dangerouslySetInnerHTML={{
-              __html: JSON.stringify(jsonLd.breadcrumbSchema),
+              __html: serializeJsonLd(jsonLd.breadcrumbSchema),
             }}
           />
           {jsonLd.faqSchema && (
@@ -260,7 +261,7 @@ export default async function ServicePage({ params }: PageProps) {
               id={`faq-schema-${slug}`}
               type="application/ld+json"
               dangerouslySetInnerHTML={{
-                __html: JSON.stringify(jsonLd.faqSchema),
+                __html: serializeJsonLd(jsonLd.faqSchema),
               }}
             />
           )}
