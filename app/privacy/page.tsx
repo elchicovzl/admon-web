@@ -158,8 +158,8 @@ export default function PrivacyPage() {
                 usted autoriza esta transmisión de datos en los términos de la Ley 1581 de 2012.
               </p>
               <p className="text-gray-700 mb-4">
-                <strong>Autorización:</strong> el primer mensaje del asistente le informa que es un sistema de
-                inteligencia artificial y le indica el enlace a esta política. Si continúa la conversación,
+                <strong>Autorización:</strong> en su primer mensaje, el asistente se identifica como asistente
+                virtual y le indica el enlace a esta política. Si continúa la conversación,
                 entendemos que autoriza el tratamiento descrito en esta sección. Si no está de acuerdo, puede
                 pedir que lo atienda un asesor humano, dejar de escribir o revocar su autorización por los
                 canales de contacto indicados al final de esta política.

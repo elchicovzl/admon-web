@@ -6,7 +6,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import type { ConversationSummary, ThreadMessage } from '@/lib/types/whatsapp.types'
 import { composerMode, resendAction } from '@/lib/whatsapp/composer'
-import { MARKER_LABEL, STATUS_LABEL, attentionLabel } from '@/lib/whatsapp/inbox'
+import { MARKER_LABEL, STATUS_LABEL, attentionLabel, escalationReasonLabel } from '@/lib/whatsapp/inbox'
 import { ConversationAvatar } from './conversation-avatar'
 import { Composer, type ComposerHandlers } from './composer'
 import { HandoffActions } from './handoff-actions'
@@ -94,6 +94,7 @@ export function ThreadView({
   }
 
   const attention = now ? attentionLabel(conversation, now) : null
+  const reason = escalationReasonLabel(conversation)
   const lastInboundAt = conversation.lastInboundAt ? new Date(conversation.lastInboundAt) : null
   const mode = now ? composerMode({ status: conversation.status, lastInboundAt, now }) : null
 
@@ -110,6 +111,7 @@ export function ThreadView({
             <Badge variant={conversation.status === 'ESCALATED' ? 'destructive' : 'secondary'}>
               {STATUS_LABEL[conversation.status]}
             </Badge>
+            {reason && <Badge variant="outline">{reason}</Badge>}
             {conversation.aiPaused && <Badge variant="outline">IA pausada</Badge>}
             {conversation.markers.map((marker) => (
               <Badge key={marker} variant="outline">

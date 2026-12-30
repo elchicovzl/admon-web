@@ -26,6 +26,16 @@ describe("cost estimates (AI-13)", () => {
     expect(estimateChatCostUsd("claude-haiku-5-5", 10_000, 1_000)).toBeCloseTo(0.0015)
   })
 
+  it("prices cached input: reads at the cache rate, 1-hour writes at twice the input price", () => {
+    const input = { cacheReadTokens: 1_000_000, cacheWriteTokens: 0 }
+    expect(estimateChatCostUsd("claude-opus-5-5", 1_000_000, 0, input)).toBeCloseTo(0.2)
+    expect(estimateChatCostUsd("claude-sonnet-5-5", 1_000_000, 0, input)).toBeCloseTo(0.1)
+    expect(estimateChatCostUsd("claude-haiku-5-5", 1_000_000, 0, input)).toBeCloseTo(0.01)
+    expect(estimateChatCostUsd("claude-opus-5-5", 1_000_000, 0, { cacheReadTokens: 0, cacheWriteTokens: 1_000_000 })).toBeCloseTo(8)
+    // 10,000 input in total: 6,000 read, 1,000 written and 3,000 at the normal price.
+    expect(estimateChatCostUsd("claude-opus-5-5", 10_000, 0, { cacheReadTokens: 6_000, cacheWriteTokens: 1_000 })).toBeCloseTo(0.0212)
+  })
+
   it("returns null for an unknown model or duration instead of guessing", () => {
     expect(estimateTranscriptionCostUsd("some-new-stt", 60)).toBeNull()
     expect(estimateTranscriptionCostUsd("gpt-4o-mini-transcribe", null)).toBeNull()
@@ -121,6 +131,30 @@ describe("recordChatTurnUsage (AI-13)", () => {
     await expect(
       recordChatTurnUsage({ conversationId: "c", outcome: "FAILED", model: "m", promptVersion: "v", steps: 0, inputTokens: 0, outputTokens: 0, toolCalls: [], retrievalScores: [], retrievedChunkIds: [], topSimilarity: null, latencyMs: 1, error: "PROVIDER_ERROR" })
     ).resolves.toBeNull()
+  })
+})
+
+describe("recordChatTurnUsage with cached input", () => {
+  it("keeps the total input tokens and stores the cost with the cache discount", async () => {
+    await recordChatTurnUsage({
+      conversationId: "conv-1",
+      outcome: "REPLIED",
+      model: "claude-opus-5-5",
+      promptVersion: "v",
+      steps: 1,
+      inputTokens: 10_000,
+      outputTokens: 0,
+      cacheReadTokens: 6_000,
+      cacheWriteTokens: 1_000,
+      toolCalls: [],
+      retrievalScores: [],
+      retrievedChunkIds: [],
+      topSimilarity: null,
+      latencyMs: 1,
+    })
+
+    expect(m.create.mock.calls[0][0].data).toMatchObject({ inputTokens: 10_000, estimatedCostUsd: 0.0212 })
+    expect(m.create.mock.calls[0][0].data).not.toHaveProperty("cacheReadTokens")
   })
 })
 

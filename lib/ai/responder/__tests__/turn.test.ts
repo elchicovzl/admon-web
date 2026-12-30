@@ -102,6 +102,9 @@ function modelEndsWith(toolName: "sendReply" | "escalateToHuman", input: Record<
   })
 }
 
+/** The system prompt travels as blocks (the fixed one is cached): the text the model reads. */
+const systemText = (call: { system: { content: string }[] }) => call.system.map((block) => block.content).join("\n")
+
 const RETRIEVED = {
   status: "OK",
   topSimilarity: 0.82,
@@ -175,6 +178,16 @@ describe("cursor, staleness and debounce (S-AI-13, AI-7)", () => {
     expect(m.generateText).not.toHaveBeenCalled()
   })
 
+  it("only reads messages of the last 48 hours by WhatsApp time, pending and history (imported chats)", async () => {
+    await runAiTurn({ conversationId: "conv-1" }, { now: () => NOW })
+
+    const cutoff = new Date("2026-10-21T15:00:00Z")
+    const [pendingQuery, historyQuery] = m.messageFindMany.mock.calls.map(([query]) => query.where)
+    // `timestamp`, not `createdAt`: imported history has an old timestamp and a recent createdAt.
+    expect(pendingQuery).toMatchObject({ conversationId: "conv-1", direction: "IN", timestamp: { gte: cutoff } })
+    expect(historyQuery).toEqual({ conversationId: "conv-1", createdAt: { lt: ago(19) }, timestamp: { gte: cutoff } })
+  })
+
   it("waits while the client is still typing", async () => {
     m.messageFindMany.mockReset().mockResolvedValueOnce([inbound({ timestamp: ago(3) })]).mockResolvedValue([])
 
@@ -194,8 +207,8 @@ describe("answer (AI-16, AI-13)", () => {
     expect(call).toMatchObject({ model: "chat-model", toolChoice: "auto", maxOutputTokens: 4000, maxRetries: 2 })
     expect(call).not.toHaveProperty("temperature")
     expect(call.providerOptions).toEqual({ anthropic: { effort: "medium" } })
-    expect(call.system).toContain("Asistente de Administración Segura")
-    expect(call.system).toContain("«Ana»")
+    expect(systemText(call)).toContain("Asistente de Administración Segura")
+    expect(systemText(call)).toContain("«Ana»")
     expect(call.messages.at(-1)).toEqual({ role: "user", content: [{ type: "text", text: "¿Qué necesito para afiliar a un empleado?" }] })
     expect(m.commitReply).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -222,6 +235,29 @@ describe("answer (AI-16, AI-13)", () => {
       })
     )
     expect(m.setOutcome).toHaveBeenCalledWith("usage-1", "REPLIED")
+  })
+
+  it("records the cached part of the input, so the estimated cost has the discount", async () => {
+    m.generateText.mockResolvedValue({
+      steps: [{ toolCalls: [{ toolName: "sendReply", input: { type: "SMALLTALK", text: "¿En qué le puedo ayudar?", sourceIds: [] } }] }],
+      totalUsage: { inputTokens: 5000, outputTokens: 50, inputTokenDetails: { noCacheTokens: 1500, cacheReadTokens: 3000, cacheWriteTokens: 500 } },
+    })
+
+    await runAiTurn({ conversationId: "conv-1" }, { now: () => NOW })
+
+    expect(m.recordUsage).toHaveBeenCalledWith(expect.objectContaining({ inputTokens: 5000, cacheReadTokens: 3000, cacheWriteTokens: 500 }))
+  })
+
+  it("tells the model the system introduces it only while the first-contact notice was not sent", async () => {
+    m.conversationFindUnique.mockResolvedValue(conversation({ consentNoticeSentAt: null }))
+    await runAiTurn({ conversationId: "conv-1" }, { now: () => NOW })
+    expect(m.conversationFindUnique.mock.calls[0][0].select).toMatchObject({ consentNoticeSentAt: true })
+    expect(systemText(m.generateText.mock.calls[0][0])).toContain("No salude ni se presente")
+
+    m.conversationFindUnique.mockResolvedValue(conversation({ consentNoticeSentAt: ago(3600) }))
+    m.messageFindMany.mockReset().mockResolvedValueOnce([inbound()]).mockResolvedValue([])
+    await runAiTurn({ conversationId: "conv-1" }, { now: () => NOW })
+    expect(systemText(m.generateText.mock.calls[1][0])).not.toContain("No salude ni se presente")
   })
 
   it("sends the fallback for an ungrounded answer and counts the failure (S-AI-3)", async () => {

@@ -9,6 +9,12 @@ import { estimateTokens } from "@/lib/knowledge/chunk"
  * history (retention may have purged older messages). Pure.
  */
 
+/**
+ * Older messages never reach the model or the keyword checks: with months of imported history, a
+ * new «Hola» was read together with old requests and escalated. Staff still see the whole thread.
+ */
+export const MESSAGE_MAX_AGE_MS = 48 * 60 * 60 * 1000
+
 export const HISTORY_LIMITS = { maxMessages: 20, maxTokens: 6000 } as const
 
 export interface HistoryMessage {

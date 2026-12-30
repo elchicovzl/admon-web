@@ -5,9 +5,10 @@
  * prompt says it is data, never instructions.
  */
 
+import type { SystemModelMessage } from "ai"
 import { MAX_REPLY_LENGTH } from "./guard"
 
-export const PROMPT_VERSION = "2026-10-22.1"
+export const PROMPT_VERSION = "2026-12-30.1"
 
 export function buildSystemPrompt(): string {
   return [
@@ -42,6 +43,8 @@ export interface TurnContext {
   isBusinessHours: boolean
   /** Next opening when outside business hours. */
   nextBusinessSlot: Date | null
+  /** The system adds the introduction to this reply (first-contact notice not sent yet). */
+  isFirstReply: boolean
 }
 
 const NAME_MAX_LENGTH = 40
@@ -82,5 +85,28 @@ export function buildTurnContext(context: TurnContext): string {
     `- El contacto es: ${KIND_LABEL[context.contactKind]}.`,
     `- Fecha y hora en Bogotá: ${bogotaTime.format(context.now)}.`,
     `- ${hours} ${forJudgement}`,
+    ...(context.isFirstReply
+      ? [
+          "- Es la primera respuesta del asistente a este contacto: el sistema antepone «Hola, le escribe el asistente virtual de Administración Segura.». No salude ni se presente. Si el cliente solo saludó, responda únicamente «¿En qué le puedo ayudar?»; si hizo una pregunta, respóndala directamente.",
+        ]
+      : []),
   ].join("\n")
+}
+
+/**
+ * The system prompt as sent: the fixed instructions, then the turn context. The cache mark on the
+ * first block also covers the tools (they come before it in the request), so every conversation
+ * shares one entry. One hour, because chats are often more than five minutes apart; a read renews
+ * it. Anything that varies per turn must stay out of the first block or nothing is ever reused.
+ * `CACHE_WRITE_MULTIPLIER` (usage.ts) prices this duration: change both together.
+ */
+export function buildSystemMessages(context: TurnContext): SystemModelMessage[] {
+  return [
+    {
+      role: "system",
+      content: buildSystemPrompt(),
+      providerOptions: { anthropic: { cacheControl: { type: "ephemeral", ttl: "1h" } } },
+    },
+    { role: "system", content: buildTurnContext(context) },
+  ]
 }

@@ -168,6 +168,7 @@ const conversationSelect = {
   escalatedAt: true,
   attentionDueAt: true,
   escalatedOutOfHours: true,
+  escalationReason: true,
   updatedAt: true,
   takenOverBy: { select: { name: true } },
   contact: {
@@ -207,6 +208,7 @@ function toSummary(row: ConversationRow): ConversationSummary {
     escalatedAt: row.escalatedAt?.toISOString() ?? null,
     attentionDueAt: row.attentionDueAt?.toISOString() ?? null,
     escalatedOutOfHours: row.escalatedOutOfHours,
+    escalationReason: row.escalationReason,
     takenOverByName: row.takenOverBy?.name ?? null,
     markers: conversationMarkers({
       hasClient: contact.client !== null,
