@@ -13,11 +13,20 @@ const TRANSCRIPTION_USD_PER_MINUTE: Record<string, number> = {
   "whisper-1": 0.006,
 }
 
-/** USD per million tokens [input, output]. Anthropic list prices, checked 2026-10-06. */
-const CHAT_USD_PER_MILLION: Record<string, [number, number]> = {
-  "claude-opus-5-5": [4, 20],
-  "claude-sonnet-5-5": [2, 10],
-  "claude-haiku-5-5": [0.1, 0.5],
+/** USD per million tokens [input, output, cache read]. Anthropic list prices, checked 2026-12-30. */
+const CHAT_USD_PER_MILLION: Record<string, [number, number, number]> = {
+  "claude-opus-5-5": [4, 20, 0.2],
+  "claude-sonnet-5-5": [2, 10, 0.1],
+  "claude-haiku-5-5": [0.1, 0.5, 0.01],
+}
+
+/** Writing to the one-hour cache costs twice the input price (the only duration the prompt uses). */
+const CACHE_WRITE_MULTIPLIER = 2
+
+/** The cached part of the input tokens. */
+export interface CachedInput {
+  cacheReadTokens?: number
+  cacheWriteTokens?: number
 }
 
 const toMicroUsd = (usd: number) => Math.round(usd * 1_000_000) / 1_000_000
@@ -28,10 +37,15 @@ export function estimateTranscriptionCostUsd(model: string, audioSeconds: number
   return toMicroUsd(Math.max(1, Math.ceil(audioSeconds / 60)) * perMinute)
 }
 
-export function estimateChatCostUsd(model: string, inputTokens: number, outputTokens: number): number | null {
+/** `inputTokens` is the total, cached part included (what the AI SDK reports). */
+export function estimateChatCostUsd(model: string, inputTokens: number, outputTokens: number, cached: CachedInput = {}): number | null {
   const prices = CHAT_USD_PER_MILLION[model]
   if (!prices) return null
-  return toMicroUsd((inputTokens * prices[0] + outputTokens * prices[1]) / 1_000_000)
+  const [input, output, cacheRead] = prices
+  const read = cached.cacheReadTokens ?? 0
+  const written = cached.cacheWriteTokens ?? 0
+  const uncached = Math.max(0, inputTokens - read - written)
+  return toMicroUsd((uncached * input + read * cacheRead + written * input * CACHE_WRITE_MULTIPLIER + outputTokens * output) / 1_000_000)
 }
 
 export interface TranscriptionUsage {
@@ -67,7 +81,7 @@ export async function recordTranscriptionUsage(usage: TranscriptionUsage): Promi
   }
 }
 
-export interface ChatTurnUsage {
+export interface ChatTurnUsage extends CachedInput {
   conversationId: string
   outcome: "REPLIED" | "ESCALATED" | "DISCARDED" | "FAILED" | "SKIPPED"
   model: string
@@ -104,7 +118,7 @@ export async function recordChatTurnUsage(usage: ChatTurnUsage): Promise<string 
         retrievedChunkIds: usage.retrievedChunkIds,
         topSimilarity: usage.topSimilarity,
         latencyMs: usage.latencyMs,
-        estimatedCostUsd: estimateChatCostUsd(usage.model, usage.inputTokens, usage.outputTokens),
+        estimatedCostUsd: estimateChatCostUsd(usage.model, usage.inputTokens, usage.outputTokens, usage),
         error: usage.error ?? null,
       },
       select: { id: true },

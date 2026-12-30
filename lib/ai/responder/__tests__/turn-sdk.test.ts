@@ -1,6 +1,8 @@
+import { createAnthropic } from "@ai-sdk/anthropic"
 import { generateText, hasToolCall, isStepCount } from "ai"
 import { MockLanguageModelV4 } from "ai/test"
 import { describe, expect, it, vi } from "vitest"
+import { buildSystemMessages, buildSystemPrompt, type TurnContext } from "../prompt"
 import { buildResponderTools } from "../tools"
 
 /**
@@ -81,5 +83,74 @@ describe("responder tools in the real AI SDK loop", () => {
 
     expect(record).toHaveBeenCalledWith(document)
     expect(result.steps.flatMap((step) => step.toolCalls).map((call) => call.toolName)).toEqual(["recordIdentityDocument", "sendReply"])
+  })
+})
+
+describe("prompt caching in the request sent to Anthropic", () => {
+  const context: TurnContext = {
+    firstName: "Ana",
+    contactKind: "CLIENT",
+    now: new Date("2026-10-23T15:30:00Z"),
+    isBusinessHours: true,
+    nextBusinessSlot: null,
+    isFirstReply: false,
+  }
+
+  /** Runs one call through the real provider with a fake `fetch` and returns the request body. */
+  async function requestBody(turn: TurnContext) {
+    const bodies: { system: Record<string, unknown>[]; tools: unknown[]; messages: unknown[] }[] = []
+    const anthropic = createAnthropic({
+      apiKey: "test",
+      fetch: async (_url, init) => {
+        bodies.push(JSON.parse(String(init?.body)))
+        return new Response(
+          JSON.stringify({
+            id: "msg_1",
+            type: "message",
+            role: "assistant",
+            model: "claude-opus-5-5",
+            content: [{ type: "text", text: "ok" }],
+            stop_reason: "end_turn",
+            stop_sequence: null,
+            usage: { input_tokens: 100, output_tokens: 5, cache_read_input_tokens: 2000, cache_creation_input_tokens: 300 },
+          }),
+          { headers: { "content-type": "application/json" } }
+        )
+      },
+    })
+    const result = await generateText({
+      model: anthropic("claude-opus-5-5"),
+      system: buildSystemMessages(turn),
+      messages: [{ role: "user", content: "Hola" }],
+      tools: buildResponderTools({ searchKnowledge: vi.fn(), recordIdentityDocument: vi.fn() }),
+      toolChoice: "auto",
+      providerOptions: { anthropic: { effort: "medium" } },
+    })
+    return { body: bodies[0], usage: result.totalUsage }
+  }
+
+  it("marks only the fixed instructions, for one hour, and leaves the turn context out of the cache", async () => {
+    const { body } = await requestBody(context)
+
+    expect(body.system).toHaveLength(2)
+    expect(body.system[0]).toEqual({ type: "text", text: buildSystemPrompt(), cache_control: { type: "ephemeral", ttl: "1h" } })
+    expect(body.system[1].text).toContain("«Ana»")
+    expect(body.system[1]).not.toHaveProperty("cache_control")
+    expect(JSON.stringify([body.tools, body.messages])).not.toContain("cache_control")
+  })
+
+  it("sends the same tools and fixed instructions for every conversation, so they share the cache", async () => {
+    const one = await requestBody(context)
+    const other = await requestBody({ ...context, firstName: "Luis", contactKind: "LEAD", isFirstReply: true, now: new Date("2026-10-24T20:00:00Z") })
+
+    expect(JSON.stringify([other.body.tools, other.body.system[0]])).toBe(JSON.stringify([one.body.tools, one.body.system[0]]))
+    expect(other.body.system[1]).not.toEqual(one.body.system[1])
+  })
+
+  it("reports the total input with its cached part, as the usage record expects", async () => {
+    const { usage: total } = await requestBody(context)
+
+    expect(total.inputTokens).toBe(2400)
+    expect(total.inputTokenDetails).toMatchObject({ noCacheTokens: 100, cacheReadTokens: 2000, cacheWriteTokens: 300 })
   })
 })

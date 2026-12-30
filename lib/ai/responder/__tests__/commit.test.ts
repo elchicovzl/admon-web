@@ -32,7 +32,7 @@ vi.mock("@/lib/whatsapp/outbound", () => ({ touchConversation: m.touch }))
 vi.mock("@/lib/whatsapp/transitions", () => ({ applyTransition: m.applyTransition, isAiEnabledForConversation: m.liveAi }))
 vi.mock("@/lib/notifications/port", () => ({ getNotifyPort: () => ({ notify: m.notify }) }))
 
-import { consentNotice } from "../consent"
+import { prefixConsent } from "../consent"
 import { commitAiEscalation, commitAiReply } from "../commit"
 
 const NOW = new Date("2026-10-20T15:00:00Z")
@@ -151,7 +151,7 @@ describe("commitAiReply (CH-5, S-CH-2, S-AI-8)", () => {
 
     await commitAiReply(reply)
 
-    expect(m.createOutbound.mock.calls[0][0].text).toBe(`${consentNotice(SITE)}\n\nNecesita la cédula.`)
+    expect(m.createOutbound.mock.calls[0][0].text).toBe(prefixConsent("Necesita la cédula.", null, SITE))
     expect(m.tx.conversation.update).toHaveBeenCalledWith({
       where: { id: "conv-1" },
       data: { aiCursorAt: NEWEST, consecutiveAiFailures: 0, consentNoticeMessageId: "msg-ai" },

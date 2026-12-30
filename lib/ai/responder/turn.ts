@@ -14,9 +14,9 @@ import { decideDebounce } from "./debounce"
 import { EscalationReason, detectEscalation, nextFailureState } from "./escalation"
 import { aiRepliesLast24h, getAiLimits, isOverDailyBudget } from "@/lib/ai/limits"
 import { guardModelOutput, type TerminalReply } from "./guard"
-import { buildHistory, type HistoryMessage } from "./history"
+import { MESSAGE_MAX_AGE_MS, buildHistory, type HistoryMessage } from "./history"
 import { MEDIA_POLICY_LIMITS, classifyMedia } from "./media-policy"
-import { PROMPT_VERSION, buildSystemPrompt, buildTurnContext, type TurnContext } from "./prompt"
+import { PROMPT_VERSION, buildSystemMessages, type TurnContext } from "./prompt"
 import { AI_FAILURE_HOLDING_TEXT, TRANSCRIPTION_FAILED_TEXT, UNSUPPORTED_MEDIA_TEXT, handoffText } from "./texts"
 import { MODEL_ESCALATION_REASONS, buildResponderTools, toolResultForModel } from "./tools"
 import { recordChatTurnUsage, setUsageOutcome, type ChatTurnUsage } from "./usage"
@@ -183,11 +183,15 @@ export async function runAiTurn(job: TurnJob, deps: { now?: () => Date } = {}): 
       stateVersion: true,
       aiPaused: true,
       aiCursorAt: true,
+      consentNoticeSentAt: true,
       consecutiveAiFailures: true,
       contact: { select: { id: true, profileName: true, client: { select: { fullName: true } }, lead: { select: { status: true } } } },
     },
   })
   if (!conversation || conversation.status !== "AI" || conversation.aiPaused) return { status: "SKIPPED", reason: "NOT_AI" }
+
+  // By WhatsApp time: imported history has an old `timestamp` and a recent `createdAt`.
+  const recent = { gte: new Date(now.getTime() - MESSAGE_MAX_AGE_MS) }
 
   // The cursor is server time (`createdAt`, ms precision): WhatsApp timestamps have one-second
   // resolution, so two messages in the same second would hide one behind the cursor. The newest 50
@@ -197,6 +201,7 @@ export async function runAiTurn(job: TurnJob, deps: { now?: () => Date } = {}): 
       where: {
         conversationId: conversation.id,
         direction: "IN",
+        timestamp: recent,
         ...(conversation.aiCursorAt ? { createdAt: { gt: conversation.aiCursorAt } } : {}),
       },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
@@ -290,7 +295,7 @@ export async function runAiTurn(job: TurnJob, deps: { now?: () => Date } = {}): 
 
   const history: HistoryMessage[] = (
     await prisma.whatsAppMessage.findMany({
-      where: { conversationId: conversation.id, createdAt: { lt: oldest.createdAt } },
+      where: { conversationId: conversation.id, createdAt: { lt: oldest.createdAt }, timestamp: recent },
       orderBy: [{ timestamp: "desc" }, { id: "desc" }],
       take: HISTORY_FETCH,
       select: { direction: true, source: true, type: true, text: true, timestamp: true, media: { select: { transcript: true } } },
@@ -304,6 +309,7 @@ export async function runAiTurn(job: TurnJob, deps: { now?: () => Date } = {}): 
     now,
     isBusinessHours: inHours,
     nextBusinessSlot: nextSlot,
+    isFirstReply: conversation.consentNoticeSentAt === null,
   }
 
   const allowedSourceIds = new Set<string>()
@@ -334,7 +340,7 @@ export async function runAiTurn(job: TurnJob, deps: { now?: () => Date } = {}): 
 
   const result = await generateText({
     model: chatModel(config),
-    system: `${buildSystemPrompt()}\n\n${buildTurnContext(context)}`,
+    system: buildSystemMessages(context),
     messages,
     tools,
     toolChoice: "auto",
@@ -373,6 +379,8 @@ export async function runAiTurn(job: TurnJob, deps: { now?: () => Date } = {}): 
     steps: result.steps.length,
     inputTokens: result.totalUsage?.inputTokens ?? 0,
     outputTokens: result.totalUsage?.outputTokens ?? 0,
+    cacheReadTokens: result.totalUsage?.inputTokenDetails?.cacheReadTokens ?? 0,
+    cacheWriteTokens: result.totalUsage?.inputTokenDetails?.cacheWriteTokens ?? 0,
     toolCalls: calls.map((call) => ({ name: call.toolName })),
     retrievalScores,
     retrievedChunkIds: [...allowedSourceIds],

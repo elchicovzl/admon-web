@@ -67,7 +67,7 @@ async function checkStillOurs(
   return { ok: true, conversation }
 }
 
-/** Writes the AI message (with the consent prefix while the notice was never delivered). */
+/** Writes the AI message (with the first-contact notice while it was never delivered). */
 async function writeAiMessage(
   tx: Tx,
   input: {
