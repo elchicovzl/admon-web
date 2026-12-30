@@ -194,6 +194,7 @@ function row(overrides: Record<string, unknown> = {}) {
     escalatedAt: null,
     attentionDueAt: null,
     escalatedOutOfHours: false,
+    escalationReason: null,
     updatedAt: new Date('2026-10-19T12:00:00Z'),
     takenOverBy: null,
     contact: {
@@ -256,6 +257,17 @@ describe('inbox reads: authorization (WI-1, WI-11)', () => {
 describe('listConversations', () => {
   beforeEach(() => {
     prismaMock.conversation.findMany.mockResolvedValue([])
+  })
+
+  it('selects and returns the escalation reason', async () => {
+    prismaMock.conversation.findMany.mockImplementation(async () => [
+      row({ status: 'ESCALATED', escalationReason: 'LOW_CONFIDENCE' }),
+    ])
+
+    const result = await listConversations({ state: 'ESCALATED' })
+
+    expect(prismaMock.conversation.findMany.mock.calls[0][0].select).toMatchObject({ escalationReason: true })
+    expect(result.data?.items[0]).toMatchObject({ status: 'ESCALATED', escalationReason: 'LOW_CONFIDENCE' })
   })
 
   it('returns the same shared list to two different permitted users (WI-2)', async () => {

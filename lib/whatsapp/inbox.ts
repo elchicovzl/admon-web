@@ -1,3 +1,4 @@
+import type { EscalationReason } from '@/lib/ai/responder/escalation'
 import type { MessageStatus, MessageType, Prisma } from '@prisma/client'
 import type {
   ConversationMarker,
@@ -169,6 +170,29 @@ export function attentionLabel(
   const due = new Date(item.attentionDueAt)
   if (due.getTime() <= now.getTime()) return null
   return `Atender: ${formatAttentionSlot(due)}`
+}
+
+const ESCALATION_REASON_LABEL: Record<EscalationReason, string> = {
+  USER_REQUEST: 'Pidió un asesor',
+  COMPLAINT: 'Reclamo',
+  OUT_OF_SCOPE: 'Tema fuera de los servicios',
+  FORBIDDEN_TOPIC: 'Tema restringido',
+  LOW_CONFIDENCE: 'No encontró la respuesta',
+  REPEATED_FAILURE: 'Varios intentos sin respuesta',
+  DOCUMENT_REVIEW: 'Documento por revisar',
+  AI_FAILURE: 'Falla de la IA',
+  TURN_LIMIT: 'Límite diario de respuestas',
+  BUDGET_LIMIT: 'Límite diario de gasto',
+}
+
+/** Why the AI handed the conversation over, while it waits for a person. Null for an unknown code. */
+export function escalationReasonLabel(
+  item: Pick<ConversationSummary, 'status' | 'escalationReason'>
+): string | null {
+  if (item.status !== 'ESCALATED' || !item.escalationReason) return null
+  return Object.hasOwn(ESCALATION_REASON_LABEL, item.escalationReason)
+    ? ESCALATION_REASON_LABEL[item.escalationReason as EscalationReason]
+    : null
 }
 
 export const STATUS_LABEL: Record<ConversationSummary['status'], string> = {

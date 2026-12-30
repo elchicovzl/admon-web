@@ -8,6 +8,7 @@ import {
   MARKER_LABEL,
   STATUS_LABEL,
   attentionLabel,
+  escalationReasonLabel,
   formatBadgeCount,
   formatListTime,
   listPreview,
@@ -37,6 +38,7 @@ interface ConversationRowProps {
 function ConversationRow({ item, selected, now, onSelect }: ConversationRowProps) {
   const escalated = item.status === 'ESCALATED'
   const attention = now ? attentionLabel(item, now) : null
+  const reason = escalationReasonLabel(item)
 
   return (
     <li>
@@ -73,6 +75,7 @@ function ConversationRow({ item, selected, now, onSelect }: ConversationRowProps
           </span>
           <span className="flex flex-wrap items-center gap-1">
             <Badge variant={escalated ? 'destructive' : 'secondary'}>{STATUS_LABEL[item.status]}</Badge>
+            {reason && <Badge variant="outline">{reason}</Badge>}
             {item.aiPaused && <Badge variant="outline">IA pausada</Badge>}
             {item.markers.map((marker) => (
               <Badge key={marker} variant="outline">

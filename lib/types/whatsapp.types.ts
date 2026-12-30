@@ -28,6 +28,8 @@ export interface ConversationSummary {
   escalatedAt: string | null
   attentionDueAt: string | null
   escalatedOutOfHours: boolean
+  /** `EscalationReason` code of the last escalation; the UI shows a label (`escalationReasonLabel`). */
+  escalationReason: string | null
   takenOverByName: string | null
   markers: ConversationMarker[]
   updatedAt: string

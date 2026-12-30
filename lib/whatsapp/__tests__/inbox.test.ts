@@ -1,3 +1,4 @@
+import { EscalationReason } from '@/lib/ai/responder/escalation'
 import { describe, expect, it } from 'vitest'
 import type { ConversationSummary, ThreadMessage } from '@/lib/types/whatsapp.types'
 import {
@@ -5,6 +6,7 @@ import {
   compareConversations,
   conversationMarkers,
   deliveryLabel,
+  escalationReasonLabel,
   formatAttentionSlot,
   formatBadgeCount,
   formatListTime,
@@ -38,6 +40,7 @@ function conv(overrides: Partial<ConversationSummary> & { id: string }): Convers
     escalatedAt: null,
     attentionDueAt: null,
     escalatedOutOfHours: false,
+    escalationReason: null,
     takenOverByName: null,
     markers: [],
     updatedAt: '2026-10-19T12:00:00.000Z',
@@ -138,6 +141,22 @@ describe('markers (Sin cliente / Lead / Ambiguo)', () => {
     expect(resolveDisplayName({ clientName: 'Ana Pérez', profileName: 'ana', waId: '573001112233' })).toBe('Ana Pérez')
     expect(resolveDisplayName({ clientName: null, profileName: ' ana ', waId: '573001112233' })).toBe('ana')
     expect(resolveDisplayName({ clientName: null, profileName: null, waId: '573001112233' })).toBe('+573001112233')
+  })
+})
+
+describe('escalation reason', () => {
+  it('has a label for every reason the responder can store', () => {
+    for (const reason of Object.values(EscalationReason)) {
+      expect(escalationReasonLabel({ status: 'ESCALATED', escalationReason: reason }), reason).toBeTruthy()
+    }
+    expect(escalationReasonLabel({ status: 'ESCALATED', escalationReason: 'USER_REQUEST' })).toBe('Pidió un asesor')
+    expect(escalationReasonLabel({ status: 'ESCALATED', escalationReason: 'LOW_CONFIDENCE' })).toBe('No encontró la respuesta')
+  })
+
+  it('shows nothing once the conversation is no longer escalated, or for a missing or unknown reason', () => {
+    expect(escalationReasonLabel({ status: 'HUMAN', escalationReason: 'USER_REQUEST' })).toBeNull()
+    expect(escalationReasonLabel({ status: 'ESCALATED', escalationReason: null })).toBeNull()
+    expect(escalationReasonLabel({ status: 'ESCALATED', escalationReason: 'toString' })).toBeNull()
   })
 })
 

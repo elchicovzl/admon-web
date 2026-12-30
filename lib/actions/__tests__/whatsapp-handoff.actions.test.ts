@@ -57,6 +57,7 @@ function row(overrides: { clientId?: string | null; status?: string } = {}) {
     escalatedAt: null,
     attentionDueAt: null,
     escalatedOutOfHours: false,
+    escalationReason: null,
     updatedAt: new Date('2026-10-20T10:00:00Z'),
     takenOverBy: { name: 'Ana' },
     contact: {
